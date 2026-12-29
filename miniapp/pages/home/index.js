@@ -67,6 +67,7 @@ Page({
     },fail:()=>this.setData({error:'未能扫码，可从点位清单查看标签。'})})
   },
   requests(){api.navigate('/pages/requests/index')},
+  reports(){const s=getApp().session.snapshot();if(s.context&&['owner','manager'].includes(s.context.role)&&!this.data.loading&&!this.data.error)api.navigate('/pages/reports/index?yardId='+encodeURIComponent(s.context.yardId))},
   workorders(){const s=getApp().session.snapshot();if(s.context&&['owner','manager'].includes(s.context.role)&&!this.data.loading&&!this.data.error)api.navigate('/pages/workorders/index?yardId='+encodeURIComponent(s.context.yardId))},
   openInspection(e){const id=e.currentTarget.dataset.point,observation=e.currentTarget.dataset.observation||'',s=getApp().session.snapshot();if(s.context&&['owner','manager'].includes(s.context.role)&&this.data.sections.some(section=>section.items.some(row=>row.inspectionPointId===id&&row.observationId===observation)))api.navigate('/pages/inspection/index?yardId='+encodeURIComponent(s.context.yardId)+'&pointId='+encodeURIComponent(id)+'&source=manual'+(observation?'&observationId='+encodeURIComponent(observation):''))},
   openWorkDecision(e){const id=e.currentTarget.dataset.id,type=e.currentTarget.dataset.type,s=getApp().session.snapshot();if(s.context&&this.data.sections.some(section=>section.key==='pending'&&section.items.some(row=>row.workOrderId===id&&row.decisionType===type)))api.navigate('/pages/workorder-detail/index?yardId='+encodeURIComponent(s.context.yardId)+'&id='+encodeURIComponent(id))},

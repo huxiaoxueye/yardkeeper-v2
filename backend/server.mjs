@@ -1,3 +1,4 @@
+import {dispatchReports} from './report.mjs'
 import {dispatchWorkOrder,workorderHomeDecisions} from './workorder-http.mjs'
 import {createAttachmentStore,decodeAttachmentBase64,defaultMediaValidators} from './attachments.mjs'
 import {createPillowJpegValidator} from './pillow-jpeg.mjs'
@@ -11,7 +12,7 @@ import { pathToFileURL } from 'node:url'
 import { openDb, tx, managerCandidates } from './db.mjs'
 import { createRequest, listRequests, detail, parseCommand, command, today } from './lifecycle.mjs'
 
-const VERSION='0.4.0'
+const VERSION='0.5.0'
 const roles = new Set(['owner','manager'])
 const workDependencies=()=>({serviceAuthorization,serviceScope,createAttachmentStore,decodeAttachmentBase64,validators:process.env.YK_ENABLE_JPEG==='1'?{...defaultMediaValidators,'image/jpeg':createPillowJpegValidator()}:defaultMediaValidators})
 const now=()=>new Date().toISOString()
@@ -128,6 +129,7 @@ function home(db,c) {
 async function dispatch(db,demo,req,res) {
   const method=req.method
   const path=new URL(req.url,'http://localhost').pathname
+  if(await dispatchReports(db,demo,req,res,{context,json,send,fail}))return
   if(await dispatchWorkOrder(db,demo,req,res,{context,json,send,fail,...workDependencies()}))return
   if(await dispatchObservation(db,demo,req,res,{context,json,send,fail,jpeg:process.env.YK_ENABLE_JPEG==='1'}))return
   if(await dispatchPlanning(db,demo,req,res,{context,json,send,fail}))return

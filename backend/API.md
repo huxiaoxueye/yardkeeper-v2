@@ -1,4 +1,4 @@
-# 院管家 V2 v0.4.0 API（本地演示；非微信联调）
+# 院管家 V2 v0.5.0 API（本地演示；非微信联调）
 
 - Node.js 24+，SQLite 单实例；演示数据库与非演示数据库严格分离。
 - 所有响应为 JSON，成功返回对应对象，失败 `{error:{code,message}}`；`Cache-Control: no-store`。
@@ -197,6 +197,40 @@ schema_migrations 版本 3 与 onboarding 子迁移检查摘要同事务写入�
 
 schema6 迁移留前1–5 checksum 和旧数据，工单 source/证据数据库约束防同点跨单错绑；旧版本拒绝打开新版库。真正历史库迁移需冷备隔离复验，不自动覆盖原数据。本批尚不支持复杂混合授权、不同合同续期配额重置、未批费用追认/历史账务补正、工单负责人改派/真实多人审批、问题单正式单独关闭。真实微信、现场照片和实物交接、实际合同/应急额度/证据签认仍需正式核验和线下管理。
 
+## v0.5.0 私有月报与一致性备份
+
+报告来源为当前院真实观察、任务、问题、工单、实支及确认结清，按上海业务月份取数；当前结项、未结状态是预览时刻快照而非历史月末推测。仅当前本院指定有效接手 manager 可预览、发布和查审计；当前有效本院 owner 仅可读已发布版本，普通同院 manager、访客、外院和撤权均不能越权访问整院费用报告。指定 owner 失效禁止新发布。发布不代表同意报价、验收、结算或付款，不自动向微信发送。
+
+| 方法、路径 | 请求与响应 |
+|---|---|
+| GET /api/reports?month=YYYY-MM | {yardId,reports:[{id,yardId,month,revision,state,asOf,publishedAt,contentDigest}]}，可省略月份，仅实际开始月；owner只看已发布 |
+| POST /api/reports/preview | {month,clientRequestId} -> {yardId,report,currentReport,replayed}，report 含完整 content；新预览只取代旧草稿，不覆盖历史发布 |
+| POST /api/reports/:id/publish | {expectedDigest,confirm:true,clientRequestId} -> {yardId,report,currentReport,replayed}；原预览人有效，digest与当前事实及状态重新匹配才发布 |
+| GET /api/reports/:id | {yardId,report}；已发布历史仍只读 |
+| GET /api/reports/:id/source/:ref | {yardId,source}，报告快照中的64位十六进制来源引用；核对快照一致性，不是公开地址 |
+| GET /api/reports/:id/audit | {yardId,events:[{kind,actorId,role,at}]}；仅指定责任管家 |
+| GET /api/reports/:id/export?format=json | 已发布脱敏 JSON（无真实院/对象编号、私图或自由文本） |
+| GET /api/reports/:id/export?format=csv | 已发布 CSV 中性文件名/no-store，含版本 contentDigest，不含原件、私有 ID、自由文本、联系人或原凭据；不是不可再识别承诺 |
+
+同一院/身份/角色/命令/提交号仅一次写入。旧回执的 report 为原历史快照，currentReport 是实时状态头；即使原草稿重放成功但已 superseded，也不能再次发布。发布须实际重新生成当前快照比较 digest，预览后发生了事实或状态变化须重新预览。原已发布版本不覆盖。
+
+content.counts 区分真实观察、正常、其他状态、无法检查、实际时间未知、跨日补录、已补正历史；未记录不能当正常，已现场处理不自动算问题解决。计划按业务月与当前发生项时段统计，reviewed 缺有效实际观察关系列异常而不当完成，未记录、待复核、无法检查、暂停取消及逾期分别列明。问题/工单未结状态按预览时点明确表达。
+
+content.money 全为整数分：actualMinor、includedActualMinor、extraActualMinor、unknownScopeActualMinor、unapprovedActualMinor、authorizedActualMinor、expenseCount、settlementCount、settlementConfirmedMinor、priorMonthExpenseSettlementMinor、expenseWithPendingFinanceMinor。真实实支以(院,工单,expense_key)唯一、按 incurred_at 的上海月份计一次，180元报价、230元新上限或锁定额度不计为实支；实际150+30+30=210元，次月确认结清210只单列以前月结清，绝不重复计当月支出。未授权实支仍如实列示；结清编号与实际金额无法对账则拒生成报告，不能当作付款凭据。
+
+来源 ref 绑定报告院落、来源类型、源编号与子项；source.type 为 observation/task/issue/work-order/expense/settlement，entityId 对 expense/settlement 为真实工单ID，entryId 为明细键/结清编号。photos:{available,rejected,missing} 保存授权来源引用，元数据存在不证明原件当前仍完整可读。观察/问题照片走 GET /api/attachments/:id 与 /original；工单/实支/结清照片必须走 GET /api/work-orders/:entityId/evidence/:attachmentId/meta 与 /original，按原路径实时核权及原件SHA检查，禁止自动退回错误通用入口或复制为公共素材。历史已补正事实和照片按历史身份展示，不证明当前有效观测。
+
+schema7 与前1..6迁移checksum独立保留，真实旧库冷备/隔离升级继续使用原数据，不回写历史；不支持自动降级，旧版打开新库拒绝。
+
+### 本地专用备份工具（不开放 HTTP）
+
+Node24：
+
+- node backup.mjs create SOURCE_DB NEW_DIR：一致性 SQLite 快照，包含实际接收的原始 BLOB；只写全新目录，生成 manifestSha256（由责任人可信另存）、databaseSha256、表数和附件数。
+- node backup.mjs verify BACKUP_DIR TRUSTED_MANIFEST_SHA：核对可信摘要、整库哈希/长度、逐表 schema/类型化行摘要、所有附件实际字节SHA、外键与完整性。
+- node backup.mjs restore BACKUP_DIR NEW_RESTORE_DIR TRUSTED_MANIFEST_SHA：先验后新目录恢复，拷贝后复核，写 RESTORE-VERIFIED.json；拒绝覆盖现有目录或正在使用的库。恢复后须以对应版本真实启动再核对应用流程。
+- 完整库备份含私人原件、身份和历史业务，不是脱敏导出。应使用受限私有位置，不传入公开Git仓库；可信摘要不是数字签名。保留期限、异地恢复、现场容量/恢复时间均需责任人签认。测试为合成库本地恢复，不表示真实灾备或正式上线完成。
+
 ## 版本边界
 
-真实微信身份绑定、真实小程序码、会话卡片、订阅及消息模板、正式域名仍未配置。站内待办为真实本地请求状态而非送达微信通知。当前接手现状仍仅文字结构化记录，真实签认、钥匙/门禁实物交接、交接项照片关联和现场验收后续；已支持本地配置、未来计划、现场观察与问题记录、私图、明确实际观察复核，并支持独立工单、报价、授权、证据、质量与双方核账；仍不支持正式问题单自动结案、在线付款或月报发布。授权状态用于后续业务检查，不可代替次数、有效期、额度、额外收费审批和派工事务。公开访客状态只验证源站不缓存，微信实机、缓存与分享卡需真实平台验证。所有演示都使用合成身份/合成院落，不代替业务责任人签认，也不部署到公网。
+真实微信身份绑定、真实小程序码、会话卡片、订阅及消息模板、正式域名仍未配置。站内待办为真实本地请求状态而非送达微信通知。当前接手现状仍仅文字结构化记录，真实签认、钥匙/门禁实物交接、交接项照片关联和现场验收后续；已支持本地配置、未来计划、现场观察与问题记录、私图、明确实际观察复核，并支持独立工单、报价、授权、证据、质量与双方核账；并支持私有月报发布、脱敏导出与独立备份恢复工具；仍不支持正式问题单自动结案及在线付款。授权状态用于后续业务检查，不可代替次数、有效期、额度、额外收费审批和派工事务。公开访客状态只验证源站不缓存，微信实机、缓存与分享卡需真实平台验证。所有演示都使用合成身份/合成院落，不代替业务责任人签认，也不部署到公网。

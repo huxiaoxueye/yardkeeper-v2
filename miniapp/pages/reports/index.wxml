@@ -1,0 +1,144 @@
+<view class="screen">
+  <view class="eyebrow">院管家 · 服务月报</view>
+  <view class="headline">{{yardName || '服务月报'}}</view>
+  <view wx:if="{{role}}" class="muted">{{role==='manager'?'管家 · 预览并发布':'业主 · 仅已发布只读版本'}}</view>
+  <button class="simple" bindtap="home">返回本院工作台</button>
+  <view wx:if="{{error}}" class="error">{{error}}</view>
+  <view wx:if="{{receipt}}" class="card tinted">{{receipt}}</view>
+  <view wx:if="{{loading}}" class="info">正在核对本院月报…</view>
+  <block wx:if="{{!blocked&&!loading}}">
+    <view class="card">
+      <view class="label">报告业务月份（北京时间）</view>
+      <picker mode="date" fields="month" value="{{month}}-01" end="{{maxDay}}" disabled="{{busy||pending}}" bindchange="changeMonth">
+        <view class="row month-choice"><view class="title">{{month}}</view><view class="pill">选择月份</view></view>
+      </picker>
+      <view class="sub">月报按实际业务月统计；未巡、未查和未结事项不代表正常。</view>
+      <button wx:if="{{role==='manager'}}" class="primary" disabled="{{busy||pending}}" bindtap="preview">核对本月实际记录，生成预览</button>
+      <view wx:if="{{pending}}" class="warning card">
+        <view class="title">上一笔操作回执待核对</view>
+        <view class="sub">保留原提交编号，不重复创建或发布新版本。</view>
+        <button class="secondary" disabled="{{busy}}" bindtap="retry">按原编号重试</button>
+      </view>
+    </view>
+    <block wx:if="{{selected}}">
+      <view class="card tinted">
+        <view class="row">
+          <view class="title">{{selected.month}} · 第 {{selected.revision}} 版</view>
+          <view class="pill">{{selected.stateText}}</view>
+        </view>
+        <view class="sub">记录截至 {{selected.asOfText}}</view>
+        <view wx:if="{{selected.state==='published'}}" class="sub">发布于 {{selected.publishedText}}</view>
+        <view class="info">{{selected.stateBasis}}</view>
+        <button class="simple" bindtap="backList" disabled="{{busy||pending}}">返回版本清单</button>
+      </view>
+      <view class="card">
+        <view class="title">本月真实情况</view>
+        <view class="info">{{selected.notice}}</view>
+        <view class="metric-pair">
+          <view class="metric"><view class="label">有实际观察</view><view class="metric-value">{{selected.content.counts.actuallyInspected}}</view></view>
+          <view class="metric"><view class="label">截至预览仍未结问题</view><view class="metric-value">{{selected.content.counts.openIssuesSnapshot}}</view></view>
+        </view>
+        <view wx:for="{{selected.countGroups}}" wx:key="title" class="section">
+          <view class="section-label">{{item.title}}</view>
+          <view wx:for="{{item.rows}}" wx:for-item="metric" wx:key="key" class="row item">
+            <view class="wrap">{{metric.label}}</view><view class="metric-amount">{{metric.value}}</view>
+          </view>
+        </view>
+      </view>
+      <view class="card">
+        <view class="title">费用与核账（分别核对）</view>
+        <view class="metric-pair">
+          <view class="metric"><view class="label">本月实际支出</view><view class="metric-value">{{selected.actualText}}</view></view>
+          <view class="metric"><view class="label">本月确认结清</view><view class="metric-value">{{selected.settlementText}}</view></view>
+        </view>
+        <view class="info">实际支出按发生日期及唯一费用编号统计，不计报价和授权上限。跨月结清不重复加到本月实支。本系统不发起微信扣款。</view>
+        <view wx:for="{{selected.moneyRows}}" wx:key="key" class="row item">
+          <view class="wrap">{{item.label}}</view><view class="metric-amount">{{item.value}}</view>
+        </view>
+      </view>
+      <view wx:if="{{role==='manager'&&selected.state==='draft'}}" class="card warning">
+        <view class="title">发布前请确认</view>
+        <view class="sub">本次发布仅有权限的本院成员可见。发布后保留只读版本，改动生成新版本；若预览后记录变化，服务端要求重新生成。</view>
+        <checkbox-group bindchange="confirmPublish"><label class="confirm"><checkbox value="publish" checked="{{publishConfirmed}}" disabled="{{busy||pending}}"/>已核对本院月份、实支与未结事项，确认发布此版本</label></checkbox-group>
+        <button class="primary" bindtap="publish" disabled="{{!publishConfirmed||busy||pending}}" loading="{{busy}}">明确发布给本院业主</button>
+      </view>
+      <view class="card">
+        <view class="title">来源明细与照片引用</view>
+        <view class="sub">每条来源均可回查。一个原始文件可供多个业务记录引用；不会因此重复保存或公开。原记录可能随时间更新，月报快照不变。</view>
+        <view class="filter-row">
+          <button class="{{sourceFilter==='all'?'secondary':'simple'}}" data-type="all" bindtap="selectFilter" disabled="{{busy||pending}}">全部</button>
+          <button class="{{sourceFilter==='observation'?'secondary':'simple'}}" data-type="observation" bindtap="selectFilter" disabled="{{busy||pending}}">观察</button>
+          <button class="{{sourceFilter==='task'?'secondary':'simple'}}" data-type="task" bindtap="selectFilter" disabled="{{busy||pending}}">计划</button>
+          <button class="{{sourceFilter==='issue'?'secondary':'simple'}}" data-type="issue" bindtap="selectFilter" disabled="{{busy||pending}}">问题</button>
+          <button class="{{sourceFilter==='work-order'?'secondary':'simple'}}" data-type="work-order" bindtap="selectFilter" disabled="{{busy||pending}}">工单</button>
+          <button class="{{sourceFilter==='expense'?'secondary':'simple'}}" data-type="expense" bindtap="selectFilter" disabled="{{busy||pending}}">实支</button>
+          <button class="{{sourceFilter==='settlement'?'secondary':'simple'}}" data-type="settlement" bindtap="selectFilter" disabled="{{busy||pending}}">结清</button>
+        </view>
+        <view wx:if="{{!visibleSources.length}}" class="info">当前类别没有已记录来源，不代表现场正常。</view>
+        <view wx:for="{{visibleSources}}" wx:key="ref" class="item">
+          <view class="row"><view class="title">{{item.typeLabel}}</view><view class="pill">{{item.dateText}}</view></view>
+          <view class="wrap">{{item.statusText}} {{item.amountText}}</view>
+          <view wx:if="{{item.flags.length}}" class="sub"><text wx:for="{{item.flags}}" wx:for-item="flag" wx:key="*this">{{flag}} · </text></view>
+          <view wx:if="{{item.timeUnknown}}" class="sub">实际发生时间未能确认</view>
+          <view wx:if="{{item.photoCount||item.rejectedPhotoCount}}" class="sub">可核对照片 {{item.photoCount}} 张 · 已退回 {{item.rejectedPhotoCount}} 张</view>
+          <button class="simple" data-ref="{{item.ref}}" bindtap="openSource" disabled="{{busy||pending}}">查看原来源</button>
+        </view>
+        <button wx:if="{{visibleCount<filterTotal}}" class="secondary" bindtap="moreSources" disabled="{{busy||pending}}">查看更多来源</button>
+      </view>
+      <view wx:if="{{source}}" class="card source-detail">
+        <view class="title">{{source.typeLabel}} · 版本来源快照</view>
+        <view>{{source.statusText}} {{source.amountText}}</view>
+        <view class="sub wrap">原记录编号：{{source.entityId}}</view>
+        <view wx:if="{{source.entryId}}" class="sub wrap">唯一明细编号：{{source.entryId}}</view>
+        <view class="sub wrap">来源引用：{{source.ref}}</view>
+        <button class="secondary" bindtap="openOriginal" disabled="{{busy||pending}}">回查原业务记录</button>
+        <view wx:if="{{original}}" class="card tinted">
+          <view class="title">原记录当前状态</view>
+          <view>{{original.statusText}} {{original.businessDate}}</view>
+          <view class="wrap">{{original.note}}</view>
+          <view class="sub">{{original.notice}}</view>
+        </view>
+        <view wx:if="{{source.photoCount}}" class="section-label">私有照片引用（按当前权限核对）</view>
+        <button wx:for="{{source.photoIds}}" wx:for-item="photoId" wx:key="*this" class="simple wrap" data-id="{{photoId}}" bindtap="openPhoto" disabled="{{busy||pending}}">核对照片 {{index+1}}</button>
+        <view wx:if="{{photo}}" class="card tinted">
+          <view class="title">照片资料已核对</view>
+          <view class="sub">实际拍摄：{{photo.capturedAt}}</view>
+          <view class="sub">系统接收：{{photo.receivedAt}}</view>
+          <view class="sub">{{photo.bytes}} bytes · {{photo.mimeType}}</view>
+          <text selectable="true" class="sub wrap">SHA-256：{{photo.sha256}}</text>
+          <image wx:if="{{photo.path}}" src="{{photo.path}}" mode="widthFix" style="width:100%"/><view class="info">私有原件仅在授权、字节与摘要核对后暂时显示，离页清理。实体手机/微信原件查看尚未完成真机联调，不提供永久下载。</view>
+        </view>
+        <button class="simple" bindtap="closeSource" disabled="{{busy||pending}}">收起来源详情</button>
+      </view>
+      <view wx:if="{{selected.state==='published'}}" class="card">
+        <view class="title">脱敏导出（只读）</view>
+        <view class="sub">使用已发布版本，导出仅显示统计、非实名来源引用与金额，不含私人照片、地址、联系方式、原件键和内部凭证。当前支持获取内容及手动复制；微信文件下载尚未真机联调。</view>
+        <view class="actions">
+          <button class="secondary" data-format="json" bindtap="exportReport" disabled="{{busy||pending}}">JSON 导出内容</button>
+          <button class="secondary" data-format="csv" bindtap="exportReport" disabled="{{busy||pending}}">CSV 导出内容</button>
+        </view>
+        <view wx:if="{{exportFormat}}" class="card tinted">
+          <view class="title">{{exportFormat}} 脱敏内容预览</view>
+          <scroll-view scroll-y class="export-preview"><text selectable="true">{{exportPreview}}</text></scroll-view>
+          <view wx:if="{{!exportComplete}}" class="sub">内容超出本机安全复制上限，当前仅显示部分预览，不代表已下载整份报告。</view>
+          <button wx:if="{{exportComplete}}" class="simple" bindtap="copyExport" disabled="{{busy||pending}}">复制脱敏内容到剪贴板</button>
+          <button class="simple" bindtap="closeExport" disabled="{{busy||pending}}">关闭导出预览</button>
+        </view>
+      </view>
+    </block>
+    <block wx:else>
+      <view class="section-label">{{month}} 版本记录</view>
+      <view wx:if="{{!reports.length}}" class="card">
+        <view class="title">{{role==='owner'?'尚无已发布的月报':'尚无月报版本'}}</view>
+        <view class="sub">{{role==='owner'?'等待管家核对实际记录并发布。':'可按当前月份生成预览。'}} 没有月报不代表院况全部正常。</view>
+      </view>
+      <view wx:for="{{reports}}" wx:key="id" class="card">
+        <view class="row"><view class="title">第 {{item.revision}} 版</view><view class="pill">{{item.stateText}}</view></view>
+        <view class="sub">记录截至 {{item.asOfText}}</view>
+        <view wx:if="{{item.state==='published'}}" class="sub">发布 {{item.publishedText}}</view>
+        <button class="secondary" data-id="{{item.id}}" bindtap="openReport" disabled="{{busy||pending}}">查看该版本</button>
+      </view>
+      <button class="simple" bindtap="refresh" disabled="{{busy||pending}}">刷新月报清单</button>
+    </block>
+  </block>
+</view>

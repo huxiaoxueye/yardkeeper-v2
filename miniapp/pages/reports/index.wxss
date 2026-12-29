@@ -1,0 +1,11 @@
+.month-choice {padding:22rpx;background:#F6F8F6;border:2rpx solid #CDDDD1;border-radius:18rpx;min-height:88rpx;box-sizing:border-box}
+.metric-pair {display:flex;flex-wrap:wrap;gap:18rpx;margin:24rpx 0}
+.metric {flex:1;min-width:230rpx;background:#F0F6F0;padding:20rpx;border-radius:18rpx;box-sizing:border-box}
+.metric-value {font-size:40rpx;font-weight:700;line-height:1.5;overflow-wrap:anywhere}
+.metric-amount {font-weight:700;flex-shrink:0}
+.section .row {align-items:flex-start}
+.filter-row {display:flex;flex-wrap:wrap;gap:12rpx;margin:20rpx 0}
+.filter-row button {flex:1;min-width:145rpx;padding:12rpx;margin:0}
+.confirm {display:flex;align-items:flex-start;gap:12rpx;padding:22rpx 0;min-height:88rpx;box-sizing:border-box}
+.export-preview {max-height:380rpx;border:2rpx solid #D0DDD5;padding:18rpx;box-sizing:border-box;background:#fff;white-space:pre-wrap;overflow-wrap:anywhere}
+.source-detail {border:2rpx solid #B8CFC0}

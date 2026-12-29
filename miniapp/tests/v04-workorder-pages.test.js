@@ -30,7 +30,7 @@ function harness(role='manager',opts={}){
 }
 test('V0.4 四页 JS JSON 原生静态可解析，WXML 事件均有定义，四页已正式注册',()=>{
  const names=['workorders','workorder-create','workorder-detail','workorder-quote'],registered=JSON.parse(fs.readFileSync(path.join(root,'app.json'))).pages
- assert.equal(names.filter(n=>registered.includes('pages/'+n+'/index')).length,4);assert.equal(registered.length,22)
+ assert.equal(names.filter(n=>registered.includes('pages/'+n+'/index')).length,4);assert.equal(registered.length,23)
  for(const n of names){const f=path.join(root,'pages',n),js=fs.readFileSync(path.join(f,'index.js'),'utf8'),xml=fs.readFileSync(path.join(f,'index.wxml'),'utf8'),helper=fs.readFileSync(path.join(root,'utils/v04-workorder.js'),'utf8')+fs.readFileSync(path.join(root,'utils/v04-workorder-evidence.js'),'utf8');new vm.Script(js);JSON.parse(fs.readFileSync(path.join(f,'index.json')));for(const [,m]of xml.matchAll(/bind(?:tap|change|input)="([\w]+)"/g))assert.match(js+'\n'+helper,new RegExp('\\b'+m+'\\s*\\('),n+':'+m)}
 })
 test('金额按整数分换算且界限精确；北京日期转UTC，错误日期拒绝；报价总额不一致拒绝',()=>{
