@@ -1,3 +1,4 @@
+import {dispatchOnboarding,readPublicIntro} from './onboarding.mjs'
 import { createServer } from 'node:http'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
@@ -5,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { openDb, tx, managerCandidates } from './db.mjs'
 import { createRequest, listRequests, detail, parseCommand, command, today } from './lifecycle.mjs'
 
-const VERSION='0.1.1'
+const VERSION='0.2.0'
 const roles = new Set(['owner','manager'])
 const now=()=>new Date().toISOString()
 const digest=t=>createHash('sha256').update(t,'utf8').digest('hex')
@@ -80,14 +81,11 @@ function context(db,req) {
 }
 const messageRow=r=>({id:r.id,body:r.body,createdAt:r.created_at,createdBy:r.created_by})
 function points(db,yardId) {
-  return db.prepare('SELECT p.id,p.name,p.type,p.status,c.code FROM points p LEFT JOIN scan_codes c ON c.point_id=p.id AND c.active=1 WHERE p.yard_id=? ORDER BY p.id').all(yardId)
-    .map(({id,name,type,code,status})=>({id,name,type,code:code??null,status}))
+  return db.prepare('SELECT p.id,p.yard_id,p.name,p.type,p.status,c.code,d.zone_id,d.short_no FROM points p LEFT JOIN scan_codes c ON c.yard_id=p.yard_id AND c.point_id=p.id AND c.active=1 LEFT JOIN point_details d ON d.yard_id=p.yard_id AND d.id=p.id WHERE p.yard_id=? ORDER BY p.id').all(yardId)
+    .map(({id,yard_id,name,type,code,status,zone_id,short_no})=>({id,yardId:yard_id,name,type,code:code??null,status,zoneId:zone_id,shortNo:short_no}))
 }
 function publicScan(db,sc) {
-  if(!sc.public_enabled) hidden()
-  const p=db.prepare('SELECT title,summary FROM public_intros WHERE code=? AND published=1').get(sc.code)
-  if(!p)hidden()
-  return {visibility:'public',title:p.title,summary:p.summary}
+  const p=readPublicIntro(db,sc);if(!p)hidden();return p
 }
 function scan(db,req,code) {
   if(!/^[A-Za-z0-9_-]{20}$/.test(code))hidden()
@@ -122,6 +120,7 @@ function home(db,c) {
 async function dispatch(db,demo,req,res) {
   const method=req.method
   const path=new URL(req.url,'http://localhost').pathname
+  if(await dispatchOnboarding(db,demo,req,res,{identity,context,json,send,fail}))return
   if(path==='/api/health'&&method==='GET')return send(res,200,{ok:true,version:VERSION,demo,wechatConfigured:false})
   if(path==='/api/wechat/session'&&method==='POST') {req.resume();fail(503,'WECHAT_NOT_CONFIGURED','真实微信登录和身份绑定尚未配置；不能以演示替代。')}
   if(path==='/api/demo/identities'&&method==='GET') {
@@ -158,7 +157,7 @@ async function dispatch(db,demo,req,res) {
   }
   if(path.startsWith('/api/scan/')&&method==='GET')return send(res,200,scan(db,req,path.slice('/api/scan/'.length)))
   if(path==='/api/home'&&method==='GET')return send(res,200,home(db,context(db,req)))
-  if(path==='/api/points'&&method==='GET')return send(res,200,{points:points(db,context(db,req).yard.id)})
+  if(path==='/api/points'&&method==='GET'){const c=context(db,req);return send(res,200,{yardId:c.yard.id,points:points(db,c.yard.id)})}
   if(path==='/api/requests'&&method==='GET')return send(res,200,{requests:listRequests(db,context(db,req))})
   if(path==='/api/today'&&method==='GET') {
     const i=identity(db,req)

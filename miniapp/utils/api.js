@@ -16,6 +16,10 @@ function buildHeaders(snapshot, scope) {
   if (!snapshot || !snapshot.token) throw Error('请先登录')
   header.Authorization = 'Bearer ' + snapshot.token
   if (scope === 'identity') return header
+  if (scope === 'create-yard') {
+    if(!Array.isArray(snapshot.yards)||!snapshot.yards.some(y=>y.roles.includes('manager'))) throw Error('当前没有管家建院权限')
+    header['X-Role']='manager';return header
+  }
   if (scope === 'manager-today') {
     if (!snapshot.yards.some(y=>y.roles.includes('manager'))) throw Error('当前没有管家身份权限')
     header['X-Role']='manager';return header

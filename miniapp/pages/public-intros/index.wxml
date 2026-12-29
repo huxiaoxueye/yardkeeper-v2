@@ -1,0 +1,44 @@
+<view class="screen">
+  <view class="eyebrow">{{yardName}} · 访客介绍</view><view class="headline">公开介绍</view>
+  <view class="card warning">公开不是仅给朋友看：任何得到码照片的人都可能看到。不要写真实住址、联系方式、门禁、内部布局或业主行程，不引用现场私照。当前候选仅文字，不提供配图上传。</view>
+  <view wx:if="{{loading}}" class="info">正在核对权限和已发布状态…</view>
+  <view wx:if="{{error}}" class="error">{{error}}</view><view wx:if="{{receipt}}" class="card tinted">{{receipt}}</view>
+  <block wx:if="{{!loading&&!blocked}}">
+    <view class="card">
+      <view class="title">全院公开开关：{{publicEnabled?'已开启':'已关闭'}}</view>
+      <view class="sub">关闭优先于点位介绍。重新开启不自动恢复旧介绍。撤回不能收回已经被截图或保存的内容。</view>
+      <block wx:if="{{canPublish}}">
+        <checkbox-group bindchange="settings"><label><checkbox value="setting" disabled="{{pending||busy}}" checked="{{settingsConfirmed}}"/>{{publicEnabled?'确认撤回全院公开内容':'确认仅开启全院公开能力，逐项仍须核对并发布'}}</label></checkbox-group>
+        <button class="secondary" bindtap="settingsToggle" disabled="{{busy||pending||!settingsConfirmed}}">{{publicEnabled?'关闭全院公开':'开启公开能力'}}</button>
+      </block>
+    </view>
+    <view wx:if="{{canDraft}}" class="card">
+      <view class="title">拟定一份访客介绍</view>
+      <view class="field"><view class="label">总码或点位</view><picker range="{{targets}}" range-key="name" bindchange="chooseTarget" disabled="{{pending||busy}}"><view class="card">{{targetName||'请选择'}}</view></picker></view>
+      <view class="field"><view class="label">公开标题（别名或景观名）</view><input value="{{title}}" data-field="title" bindinput="edit" maxlength="80" disabled="{{pending||busy}}"/></view>
+      <view class="field"><view class="label">公开简介及参观提示</view><textarea value="{{summary}}" data-field="summary" bindinput="edit" maxlength="500" disabled="{{pending||busy}}"/></view>
+      <button class="primary" bindtap="save" disabled="{{pending||busy}}">保存文字草稿（不发布）</button>
+    </view>
+    <view wx:if="{{preview}}" class="card tinted">
+      <view class="eyebrow">访客视图 · 预览，并非已发布</view>
+      <view class="title wrap">{{preview.title}}</view><view class="wrap">{{preview.summary}}</view>
+      <block wx:if="{{canPublish}}">
+        <checkbox-group bindchange="privacy"><label><checkbox value="privacy" checked="{{privacyConfirmed}}" disabled="{{pending||busy}}"/>我已逐项核对这些文字，理解任何人可见，不含私人资料。</label></checkbox-group>
+        <button class="primary" bindtap="publish" disabled="{{!privacyConfirmed||!publicEnabled||pending||busy}}">明确同意并发布本版</button>
+        <view wx:if="{{!publicEnabled}}" class="sub">全院已关闭，无法发布。</view>
+      </block>
+      <view wx:else class="sub">管家只能代拟和预览，不能代替业主公开。</view>
+    </view>
+    <view wx:for="{{versions}}" wx:key="id" class="card">
+      <view class="row"><view class="title">{{item.targetName}} · 第 {{item.revision}} 版</view><view class="pill">{{item.stateText}}</view></view>
+      <view wx:if="{{item.state==='published'}}" class="item"><view>{{item.title}}</view><view class="sub">{{item.summary}}</view></view><view wx:if="{{item.state==='published'&&!publicEnabled}}" class="sub">全院关闭，访客不可见。</view>
+      <view wx:if="{{item.canPreview}}" class="sub">可预览时仍不公开。</view>
+      <button wx:if="{{item.canPreview}}" class="secondary" data-id="{{item.id}}" bindtap="preview" disabled="{{pending||busy}}">查看此版公开预览</button>
+      <button wx:if="{{item.canWithdraw}}" class="secondary" data-id="{{item.id}}" bindtap="withdraw" disabled="{{pending||busy}}">撤回此版公开介绍</button>
+    </view>
+    <view wx:if="{{!versions.length}}" class="sub">暂无公开介绍版本。</view>
+  </block>
+  <view wx:if="{{pending&&!blocked}}" class="info">原提交：{{pendingSummary}}。尚未核实回执。</view>
+  <button wx:if="{{pending&&!blocked}}" class="secondary" bindtap="retry" disabled="{{busy}}">按原编号重试</button>
+  <button class="simple" bindtap="refresh" disabled="{{busy}}">重新核对</button><button class="simple" bindtap="home">返回院落</button>
+</view>

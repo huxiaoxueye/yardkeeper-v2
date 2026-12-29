@@ -1,4 +1,4 @@
-# 院管家 V2 v0.1.1 API（本地演示；非微信联调）
+# 院管家 V2 v0.2.0 API（本地演示；非微信联调）
 
 - Node.js 24+，SQLite 单实例；演示数据库与非演示数据库严格分离。
 - 所有响应为 JSON，成功返回对应对象，失败 `{error:{code,message}}`；`Cache-Control: no-store`。
@@ -16,7 +16,7 @@
 | GET /api/me | 登录但不要求院落上下文，`{identity:{id,name},yards:[]}` |
 | GET /api/yards | 登录但不要求院落上下文，`{yards:[{id,name,roles:[owner,manager],code}]}`；每人仅获有效成员身份 |
 | GET /api/home | `{yard:{id,name},role,risks:[],pending:[],recentResults:[],nextArrangements:[],todos:[],requestCount,message,needsAssignmentCount}` |
-| GET /api/points | `{points:[{id,name,type,code,status}]}`；状态未知时明确未记录 |
+| GET /api/points | `{yardId,points:[{id,yardId,name,type,code,status,zoneId,shortNo}]}`；状态未知时明确未记录 |
 | GET /api/requests | `{requests:[{id,title,description,pointId,status,createdAt,createdBy,authorization:false,desiredDate}]}` |
 | POST /api/requests | owner，`{title,description,pointId?,clientRequestId,desiredDate?}`；`{request,replayed}`；请求不是授权。同一院落+创建人+提交编号同内容返回原回执，不同内容 409。 |
 | GET /api/contact | `{messages:[{id,body,createdAt,createdBy}]}`；当前角色可见本院对话 |
@@ -51,6 +51,40 @@
 
 数据库升级 v0.1.0 -> v0.1.1：先另存冷备，使用原数据库文件和相同演示/非演示设置启动。同一事务重建 requests 结构、保留原编号/日期/内容/状态/幂等键，新增 schema_migrations 记录 1、2 和迁移检查摘要；历史等待回复项按升级时的有效管家分配，记录升级事件而非伪造原来的分配或接单；没有可用管家时明确未分配。旧版已返回的创建回执没有持久快照，升级后首次重放按原键与原内容核验并保存升级后的记录；之后按原回执重放。未知更高 schema 或 checksum 不一致拒绝启动，不会自动清库/降级。
 
+## v0.2.0 接手建院、现状和委托、访客介绍
+
+本阶段各院仍单独授权；v0.1.1 请求与沟通安排完整保留，不能视为现场派工、费用授权。新写操作带 `clientRequestId`，同键同内容返回旧回执 200（`replayed:true`），不同内容 409；新写 201。每次重新校权，现状和委托以不可变版本 ID 决定。所有院内返回会带 `yardId`，版本/点位/分区对象也带 `yardId`；公开访客响应仍只返回公开文字投影，无院落 ID 或私人档案。
+
+| 方法、路径 | 入参及响应 |
+|---|---|
+| GET /api/onboarding/demo-owners | 仅 demo、Bearer + 当前 manager 角色有至少一院有效资格；`{owners:[{id,name}]}` 合成已有有效 owner 列表，排除本人 |
+| GET /api/onboarding/eligible-owners | 仅 demo、当前院 manager；`{yardId,owners:[{id,name}]}` 当前院有效合成 owner，排除本人 |
+| POST /api/onboarding | 仅 demo、有任意有效院管家；`{name,ownerId,clientRequestId}` -> `{yard:{id,name},yardId,onboarding,replayed}`；只选合法另一合成业主，不建立真实绑定 |
+| POST /api/onboarding/start | 仅 demo、已有院有效 manager；`{ownerId,clientRequestId}`，须本院有效其他 owner；同上 |
+| GET /api/onboarding | `{yardId,onboarding:{yardId,managerId,ownerId,status,canActivate,authorizationEffective,pending,activatedAt}}`，未开始接手 managerId/null、ownerId/null |
+| POST /api/onboarding/activate | 指定 manager，`{clientRequestId}` -> `{yardId,onboarding,wechatCodeConfigured:false,replayed}`；两类当前确认都有效才生成内部随机引用（不是微信码） |
+| GET /api/zones | `{yardId,zones:[{id,yardId,name,sortOrder}],points:[{id,yardId,name,type,status,zoneId,shortNo}]}` |
+| POST /api/zones | 草稿指定 manager，`{name,clientRequestId}` -> `{yardId,zone,replayed}` |
+| POST /api/points | 草稿指定 manager，`{zoneId,name,type,shortNo,clientRequestId}` -> `{yardId,point:{id,yardId,name,type,zoneId,shortNo,status:"not-recorded",code:null},replayed}` |
+| GET /api/handover | `{yardId,versions:[{id,yardId,revision,state,authorId,createdAt,submittedAt,confirmedBy,confirmedAt,reason,items:[{pointId,kind,note}]}]}` |
+| POST /api/handover | 指定 manager 草稿，`{items:[{pointId,kind,note}],clientRequestId}`，kind 含 normal/existing-damage/not-inspected，后两种必填原因 |
+| POST /api/handover/:id/submit 或 /confirm 或 /return | `{clientRequestId,reason?}`；退回必填原因，指定 manager 提交、指定 owner 确认/退回；`{yardId,version,onboarding,replayed}` |
+| GET /api/mandates | `{yardId,versions:[...现状版本公共字段+effectiveFrom/effectiveTo/items]}` |
+| POST /api/mandates | `{effectiveFrom:"YYYY-MM-DD",effectiveTo:"YYYY-MM-DD",items:[{pointId,serviceCode,scopeDescription,pricingKind:"included"|"quoted"|"excluded",frequency,feeLimitMinor,acceptanceMode:"owner"|"manager"}],clientRequestId}`，整数分，excluded 金额0，非 excluded 需填写频次 |
+| POST /api/mandates/:id/submit 或 /confirm 或 /return | 与现状同类入参与返回，独立确认，不从现状推导授权 |
+| GET /api/public-intros | `{yardId,versions:[{id,yardId,pointId,revision,state,title,summary,authorId,createdAt,previewedBy,publishedBy,publishedAt,withdrawnAt}],publicEnabled}` |
+| POST /api/public-intros | owner/manager 拟稿，`{pointId:null或点位ID,title,summary,clientRequestId}` -> `{yardId,version,replayed}`，纯文本；不接受私图或自动复制私人字段 |
+| POST /api/public-intros/:id/preview | `{clientRequestId}` -> `{yardId,version,replayed}`；预览不会改变已发布内容 |
+| POST /api/public-intros/:id/publish | 当前有效 owner，`{clientRequestId,privacyConfirmed:true}`；本人预览最新版、全院公开开启、有有效内部码，受限安防点位禁止 |
+| POST /api/public-intros/:id/withdraw | 当前有效 owner，`{clientRequestId}` -> `{yardId,version,replayed}`，源站立即停止返回该介绍 |
+| POST /api/public-settings | 当前有效 owner，`{enabled:boolean,clientRequestId}` -> `{yardId,publicEnabled,replayed}`，关闭撤回全部发布版本；重启不复活旧版本 |
+
+接手院状态：draft/ready/active/inactive（曾激活但授权有效期、责任人或条件失效；保留 activatedAt，禁止当成草稿修改）。现状与委托分别 draft/submitted/confirmed/returned/superseded；提交、确认、激活均要求当前点位覆盖，版本/作者/院落/有效资格核验。旧待确认版不可自动替换，同人切换身份不可代确认。已确认的现状不证明委托授权，也不自动生成问题、任务或工单。已激活后接手资料及委托变更暂不能直接改旧版本；后续独立变更工作流完成。
+
+访客介绍 draft/previewed/published/withdrawn，来源独立。普通院默认不公开；全院关闭优先于点位。已发布版本需授权业主逐项预览+确认，访客/匿名/外院只读公开文字不见私有点位名、照片、列表、联系方式、位置和管理状态。受限点位名称类型过滤与明显联系方式过滤仅为辅助，正式运行还需人工隐私审查；当前不支持公开图片，不会引用私人图片。撤回后 source 无缓存响应，不宣称能收回第三方截图或已保存图片。
+
+schema_migrations 版本 3 与 onboarding 子迁移检查摘要同事务写入；保留旧 v0.1.1 请求/事件/日程/回执/码/身份/留言原行。仅明确合成 demo 已发布快照迁移；未记录的实际数据不推断为交接或委托已确认，非 demo 旧公开状态默认关闭。旧版本拒绝新版 DB，回退必须恢复独立冷备。需按实际发布版本核对 schema_migrations 1,2,3 与外键检查。
+
 ## 版本边界
 
-真实微信身份绑定、会话卡片、一次性订阅及消息模板、访问正式域名、平台登录和通知联调仍未配置。当前站内待办由真实本地请求记录生成，不声称微信已通知。现状/委托清单、持久现场观察、照片、访客发布/撤回管理界面、实际工单与报价/验收/结算/月报不在此版本。真实场所、实际责任人的服务响应时限须业务方核对，演示不代替现场准入。无审批或付费授权接口。
+真实微信身份绑定、真实小程序码、会话卡片、订阅及消息模板、正式域名仍未配置。站内待办为真实本地请求状态而非送达微信通知。当前接手现状仅文字结构化记录，真实签认、钥匙/门禁实物交接、照片原件和现场验收后续；暂不支持配置计划、现场巡查事实、问题工单、报价、验收、实际付款或结算月报。授权状态用于后续业务检查，不可代替次数、有效期、额度、额外收费审批和派工事务。公开访客状态只验证源站不缓存，微信实机、缓存与分享卡需真实平台验证。所有演示都使用合成身份/合成院落，不代替业务责任人签认，也不部署到公网。

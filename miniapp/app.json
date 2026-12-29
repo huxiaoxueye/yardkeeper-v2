@@ -8,7 +8,12 @@
     "pages/request-edit/index",
     "pages/contact/index",
     "pages/today/index",
-    "pages/request-detail/index"
+    "pages/request-detail/index",
+    "pages/onboarding-create/index",
+    "pages/onboarding/index",
+    "pages/handover/index",
+    "pages/mandates/index",
+    "pages/public-intros/index"
   ],
   "window": {
     "navigationBarTitleText": "院管家",

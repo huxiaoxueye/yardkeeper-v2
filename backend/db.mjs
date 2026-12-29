@@ -1,3 +1,4 @@
+import {ONBOARDING_SCHEMA_CHECKSUM,applyOnboardingMigration,verifyOnboardingMigration} from './onboarding.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
@@ -74,7 +75,7 @@ export function openDb(path, demo) {
         db.prepare('INSERT INTO meta VALUES (?,?)').run('demo',expected)
         if(demo) seed(db)
       }
-      migrate(db)
+      migrate(db,demo)
     })
     return db
   } catch(e){db.close();throw e}
@@ -125,11 +126,12 @@ CREATE TABLE command_receipts(
 );
 `
 const sha=s=>createHash('sha256').update(s).digest('hex')
-const checks=[null,sha('yardkeeper-v2-v0.1.0-baseline'),sha(LIFE_SQL)]
+const checks=[null,sha('yardkeeper-v2-v0.1.0-baseline'),sha(LIFE_SQL),ONBOARDING_SCHEMA_CHECKSUM]
 function checkMigrations(db) {
   const rows=db.prepare('SELECT version,checksum FROM schema_migrations ORDER BY version').all()
-  if(rows.some((r,i)=>r.version!==i+1||r.checksum!==checks[r.version])||rows.length>2)
+  if(rows.some((r,i)=>r.version!==i+1||r.checksum!==checks[r.version])||rows.length>3)
     throw new Error('Unsupported or inconsistent schema migration. Do not overwrite existing data.')
+  if(rows.length===3)verifyOnboardingMigration(db)
   return rows.length
 }
 export function managerCandidates(db,yardId,exclude=null,at=new Date().toISOString()) {
@@ -142,7 +144,7 @@ export function managerCandidates(db,yardId,exclude=null,at=new Date().toISOStri
     .all(yardId,at,exclude,exclude,at)
 }
 export const replyDeadline=at=>new Date(new Date(at).getTime()+24*3600*1000).toISOString()
-function migrate(db) {
+function migrate(db,demo) {
   db.exec('CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY,applied_at TEXT NOT NULL,checksum TEXT NOT NULL)')
   const n=checkMigrations(db)
   const at=new Date().toISOString()
@@ -161,6 +163,7 @@ function migrate(db) {
     if(db.prepare('PRAGMA foreign_key_check').all().length)throw new Error('Migration foreign key check failed.')
     log.run(2,at,checks[2])
   }
+  if(n<=2){applyOnboardingMigration(db,{demo});log.run(3,at,checks[3])}
 }
 function seed(db) {
   const ins=db.prepare('INSERT INTO identities VALUES (?,?)')

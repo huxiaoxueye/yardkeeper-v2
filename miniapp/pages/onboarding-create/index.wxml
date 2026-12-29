@@ -1,0 +1,19 @@
+<view class="screen">
+  <view class="eyebrow">院管家 · 接手新院</view><view class="headline">建院草稿</view>
+  <view wx:if="{{loading}}" class="info">正在核对登录和运行环境…</view>
+  <view wx:if="{{error}}" class="error">{{error}}<button class="simple" bindtap="refresh" disabled="{{busy}}">重新核对</button></view>
+  <view wx:if="{{receipt}}" class="card tinted">{{receipt}}</view>
+  <view wx:if="{{created}}" class="card"><view class="title">{{created.name}}</view><view class="sub">编号：{{created.id}}</view><button class="primary" bindtap="openYard">开始现场勘察</button></view>
+  <block wx:elif="{{!loading&&!blocked}}">
+    <view wx:if="{{!demo}}" class="card warning">仅具备有效管家身份的演示账号可建院；真实微信身份及邀请尚未联调，此入口不能创建真实绑定。</view>
+    <view wx:else class="card">
+      <view class="sub">当前为独立演示环境。选择演示业主仅用于联测，不表示已核验预留联系方式或发送真实微信邀请。</view>
+      <view class="field"><view class="label">院落简称</view><input value="{{name}}" data-field="name" bindinput="edit" maxlength="80" disabled="{{pending||busy}}"/></view>
+      <view class="field"><view class="label">演示业主（不能选自己）</view><picker range="{{owners}}" range-key="name" bindchange="selectOwner" disabled="{{pending||busy}}"><view class="card">{{ownerName||'请选择'}}</view></picker></view>
+      <button wx:if="{{!pending}}" class="primary" bindtap="submit" disabled="{{busy}}">创建独立草稿</button>
+    </view>
+  </block>
+  <view wx:if="{{pending&&!blocked}}" class="info">原提交：{{pendingSummary}}。尚未核实回执。</view>
+  <button wx:if="{{pending&&!blocked}}" class="secondary" bindtap="retry" disabled="{{busy}}">按原编号重试</button>
+  <button class="simple" bindtap="home">返回院落</button>
+</view>

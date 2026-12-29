@@ -1,0 +1,20 @@
+<view class="screen">
+  <view class="eyebrow">{{yardName}} · 接手与勘察</view><view class="headline">接手院落</view>
+  <view wx:if="{{loading}}" class="info">正在获取本院交接资料…</view>
+  <view wx:if="{{error}}" class="error">{{error}}</view><view wx:if="{{receipt}}" class="card tinted">{{receipt}}</view>
+  <block wx:if="{{!loading&&!blocked&&onboarding}}">
+    <view class="card"><view class="title">接手状态：{{onboarding.statusText}}</view><view wx:if="{{onboarding.authorizationEffective!==true}}" class="sub">委托尚未生效，不得据此执行收费服务。</view><view wx:else class="sub">有已确认的有效授权，请按具体委托范围核对。</view><view wx:for="{{onboarding.pending}}" wx:key="*this" class="item">{{item}}</view></view>
+    <view wx:if="{{!onboarding.managerId}}" class="card warning"><view class="title">尚未开始接手</view><view class="sub">既有记录不会被视为已交接或授权。仅演示管家可明确指定本院其他有效演示业主。</view><block wx:if="{{canStart}}"><picker range="{{ownerCandidates}}" range-key="name" bindchange="chooseOwner" disabled="{{pending||busy}}"><view class="card">{{ownerName||'选择已有有效演示业主'}}</view></picker><button class="primary" bindtap="start" disabled="{{pending||busy||!ownerId}}">确认开始接手本院（演示）</button></block></view>
+    <view class="card"><view class="title">勘察分区和点位</view><view wx:if="{{!zones.length}}" class="sub">暂无勘察分区。</view><view wx:for="{{zones}}" wx:key="id" class="item">{{item.name}}</view><view wx:if="{{!points.length}}" class="sub">暂无勘察点位。</view><view wx:for="{{points}}" wx:key="id" class="item">{{item.zoneName}} · {{item.name}} <view class="sub">{{item.type}} · {{item.shortNo}}</view></view></view>
+    <block wx:if="{{canEdit}}">
+      <view class="card"><view class="title">增加分区</view><view class="field"><view class="label">分区名称</view><input value="{{zoneName}}" data-field="zoneName" bindinput="edit" maxlength="80" disabled="{{pending||busy}}"/></view><button class="secondary" bindtap="addZone" disabled="{{pending||busy}}">保存分区</button></view>
+      <view class="card"><view class="title">增加点位</view><view class="field"><view class="label">所属分区</view><picker range="{{zones}}" range-key="name" bindchange="chooseZone" disabled="{{pending||busy}}"><view class="card">{{zoneChosen||'请选择分区'}}</view></picker></view><view class="field"><view class="label">点位名称</view><input value="{{pointName}}" data-field="pointName" bindinput="edit" maxlength="80" disabled="{{pending||busy}}"/></view><view class="field"><view class="label">点位类型</view><input value="{{pointType}}" data-field="pointType" bindinput="edit" maxlength="80" disabled="{{pending||busy}}"/></view><view class="field"><view class="label">中性短号（不含隐私）</view><input value="{{pointShortNo}}" data-field="pointShortNo" bindinput="edit" maxlength="30" disabled="{{pending||busy}}"/></view><button class="secondary" bindtap="addPoint" disabled="{{pending||busy}}">保存点位</button></view>
+    </block>
+    <view class="card"><view class="title">分别核对两项工作</view><view class="sub">确认既有现状不是派工，也不等同于同意服务和费用。</view><button class="secondary" bindtap="toHandover">查看交接现状</button><button class="secondary" bindtap="toMandates">查看委托清单</button></view>
+    <button wx:if="{{canActivate}}" class="primary" bindtap="activate" disabled="{{busy||pending}}">显式启用本院</button>
+    <button class="simple" bindtap="toPublic">访客介绍（与委托分离）</button>
+  </block>
+  <view wx:if="{{pending&&!blocked}}" class="info">原提交：{{pendingSummary}}。尚未核实回执。</view>
+  <button wx:if="{{pending&&!blocked}}" class="secondary" bindtap="retry" disabled="{{busy}}">按原编号重试</button>
+  <button class="simple" bindtap="refresh" disabled="{{busy}}">重新核对</button><button class="simple" bindtap="home">返回院落</button>
+</view>

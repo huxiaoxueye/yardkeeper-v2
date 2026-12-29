@@ -1,0 +1,34 @@
+<view class="screen">
+  <view class="eyebrow">{{yardName}} · 交接现状</view><view class="headline">现场交接</view>
+  <view class="card warning">这里只确认接手时的实际情况。已有损坏不自动派工，确认现状不等于同意费用、委托或启用本院。照片上传和真实身份核验尚待联调。</view>
+  <view wx:if="{{loading}}" class="info">正在读取现状版本…</view>
+  <view wx:if="{{error}}" class="error">{{error}}</view><view wx:if="{{receipt}}" class="card tinted">{{receipt}}</view>
+  <block wx:if="{{!loading&&!blocked}}">
+    <view wx:if="{{canEdit}}" class="card">
+      <view class="title">登记新的现状草稿</view>
+      <view class="sub">所有已登记点位须明确状态，不默认正常。无法检查须注明原因。</view>
+      <view wx:if="{{!items.length}}" class="sub">先完成勘察点位登记。</view>
+      <view wx:for="{{items}}" wx:for-item="point" wx:key="pointId" class="item">
+        <view class="label">{{point.pointName}}</view>
+        <button wx:for="{{choices}}" wx:for-item="choice" wx:key="id" data-id="{{point.pointId}}" data-kind="{{choice.id}}" bindtap="mark" disabled="{{pending||busy}}" class="{{point.kind===choice.id?'primary':'secondary'}}">{{choice.label}}</button>
+        <textarea wx:if="{{point.kind}}" value="{{point.note}}" data-id="{{point.pointId}}" bindinput="note" disabled="{{pending||busy}}" maxlength="500" placeholder="{{point.kind==='normal'?'补充说明（选填）':'请说明现场事实或无法检查原因'}}"/>
+      </view>
+      <button wx:if="{{items.length}}" class="primary" bindtap="create" disabled="{{busy||pending}}">保存现状草稿</button>
+    </view>
+    <view wx:for="{{versions}}" wx:for-item="version" wx:key="id" class="card">
+      <view class="row"><view class="title">交接版本 {{version.revision}}</view><view class="pill">{{version.stateText}}</view></view>
+      <view wx:for="{{version.items}}" wx:key="pointId" class="item"><view>{{item.pointName}} · {{item.kindLabel}}</view><view class="sub">{{item.note}}</view></view>
+      <view wx:if="{{version.reason}}" class="sub">修正原因：{{version.reason}}</view>
+      <button wx:if="{{version.canSubmit}}" class="primary" data-id="{{version.id}}" data-action="submit" bindtap="transition" disabled="{{pending||busy}}">提交业主核对</button>
+      <block wx:if="{{version.canDecide}}">
+        <button class="primary" data-id="{{version.id}}" data-action="confirm" bindtap="transition" disabled="{{pending||busy}}">确认本版交接现状</button>
+        <textarea data-id="{{version.id}}" bindinput="reason" value="{{returnReasons[version.id]}}" disabled="{{pending||busy}}" maxlength="500" placeholder="如有遗漏或不符，写明修正要求"/>
+        <button class="secondary" data-id="{{version.id}}" data-action="return" bindtap="transition" disabled="{{pending||busy}}">退回本版修正</button>
+      </block>
+    </view>
+    <view wx:if="{{!versions.length}}" class="sub">暂无现状版本，不能视为已交接。</view>
+  </block>
+  <view wx:if="{{pending&&!blocked}}" class="info">原提交：{{pendingSummary}}。尚未核实回执。</view>
+  <button wx:if="{{pending&&!blocked}}" class="secondary" bindtap="retry" disabled="{{busy}}">按原编号重试</button>
+  <button class="simple" bindtap="refresh" disabled="{{busy}}">重新核对</button><button class="simple" bindtap="home">返回院落</button>
+</view>

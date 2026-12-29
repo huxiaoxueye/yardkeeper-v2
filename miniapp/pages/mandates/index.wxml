@@ -1,0 +1,39 @@
+<view class="screen">
+  <view class="eyebrow">{{yardName}} · 委托范围</view><view class="headline">委托清单</view>
+  <view class="card warning">设施登记不代表委托。已包含、另报价和不管理项须分别明确。合同文件、紧急授权、期限和真实身份另行核对；此处不发起任何扣款，不替代正式书面协议。</view>
+  <view wx:if="{{loading}}" class="info">正在核对委托版本…</view>
+  <view wx:if="{{error}}" class="error">{{error}}</view><view wx:if="{{receipt}}" class="card tinted">{{receipt}}</view>
+  <block wx:if="{{!loading&&!blocked}}">
+    <view wx:if="{{canEdit}}" class="card">
+      <view class="title">拟定委托草稿</view>
+      <view class="field"><view class="label">有效起日</view><picker mode="date" data-field="effectiveFrom" value="{{effectiveFrom}}" bindchange="chooseDate" disabled="{{pending||busy}}"><view class="card">{{effectiveFrom||'请选择'}}</view></picker></view>
+      <view class="field"><view class="label">有效止日</view><picker mode="date" data-field="effectiveTo" value="{{effectiveTo}}" bindchange="chooseDate" disabled="{{pending||busy}}"><view class="card">{{effectiveTo||'请选择'}}</view></picker></view>
+      <view class="field"><view class="label">实际服务点位</view><picker range="{{points}}" range-key="name" bindchange="choosePoint" disabled="{{pending||busy}}"><view class="card">{{pointName||'请选择'}}</view></picker></view>
+      <view class="field"><view class="label">管理事项</view><input data-field="serviceCode" value="{{serviceCode}}" bindinput="edit" disabled="{{pending||busy}}" maxlength="60" placeholder="例如：滴灌检查"/></view>
+      <view class="field"><view class="label">明确范围和例外</view><textarea data-field="scopeDescription" value="{{scopeDescription}}" bindinput="edit" disabled="{{pending||busy}}" maxlength="500" placeholder="例如：检查滴灌，换件另行审批"/></view>
+      <view class="field"><view class="label">频次（不委托可空）</view><input data-field="frequency" value="{{frequency}}" bindinput="edit" disabled="{{pending||busy}}" maxlength="80" placeholder="例如：每周三"/></view>
+      <view class="field"><view class="label">费用类型</view><button wx:for="{{pricingChoices}}" wx:key="id" data-id="{{item.id}}" bindtap="choosePrice" class="{{pricingKind===item.id?'primary':'secondary'}}" disabled="{{pending||busy}}">{{item.label}}</button></view>
+      <view class="field"><view class="label">金额上限（元，明确填零表示无费用额度）</view><input data-field="feeYuan" value="{{feeYuan}}" bindinput="edit" disabled="{{pending||busy||pricingKind==='excluded'}}" type="digit" maxlength="12"/></view>
+      <view class="field"><view class="label">验收方式</view><button wx:for="{{acceptChoices}}" wx:key="id" data-id="{{item.id}}" bindtap="chooseAccept" class="{{acceptanceMode===item.id?'primary':'secondary'}}" disabled="{{pending||busy}}">{{item.label}}</button></view>
+      <button class="secondary" bindtap="add" disabled="{{pending||busy}}">加入本版清单</button>
+      <view wx:for="{{rows}}" wx:key="key" class="item"><view>{{item.pointName}} · {{item.serviceCode}}</view><view class="sub">{{item.scopeDescription}} / {{item.frequency}} / {{item.pricingLabel}} / 上限 {{item.feeText}} 元 / {{item.acceptanceLabel}}</view><button class="simple" data-key="{{item.key}}" bindtap="remove" disabled="{{pending||busy}}">从草稿移除</button></view>
+      <button class="primary" bindtap="create" disabled="{{pending||busy}}">保存委托草稿</button>
+    </view>
+    <view wx:for="{{versions}}" wx:for-item="version" wx:key="id" class="card">
+      <view class="row"><view class="title">委托版本 {{version.revision}}</view><view class="pill">{{version.stateText}}</view></view>
+      <view class="sub">{{version.effectiveFrom}} 至 {{version.effectiveTo}}</view>
+      <view wx:for="{{version.items}}" wx:key="key" class="item"><view>{{item.pointName}} · {{item.serviceCode}}</view><view class="sub">{{item.scopeDescription}} / {{item.frequency}} / {{item.pricingLabel}} / 上限 {{item.feeText}} 元 / {{item.acceptanceLabel}}</view></view>
+      <view wx:if="{{version.reason}}" class="sub">修改要求：{{version.reason}}</view>
+      <button wx:if="{{version.canSubmit}}" class="primary" data-id="{{version.id}}" data-action="submit" bindtap="transition" disabled="{{pending||busy}}">提交业主核对本版</button>
+      <block wx:if="{{version.canDecide}}">
+        <button class="primary" data-id="{{version.id}}" data-action="confirm" bindtap="transition" disabled="{{pending||busy}}">确认本版委托清单</button>
+        <textarea data-id="{{version.id}}" bindinput="reason" value="{{returnReasons[version.id]}}" disabled="{{pending||busy}}" maxlength="500" placeholder="需调整的范围、频次、金额或其他要求"/>
+        <button class="secondary" data-id="{{version.id}}" data-action="return" bindtap="transition" disabled="{{pending||busy}}">退回修改</button>
+      </block>
+    </view>
+    <view wx:if="{{!versions.length}}" class="sub">暂无委托版本，不得推断服务已授权。</view>
+  </block>
+  <view wx:if="{{pending&&!blocked}}" class="info">原提交：{{pendingSummary}}。尚未核实回执。</view>
+  <button wx:if="{{pending&&!blocked}}" class="secondary" bindtap="retry" disabled="{{busy}}">按原编号重试</button>
+  <button class="simple" bindtap="refresh" disabled="{{busy}}">重新核对</button><button class="simple" bindtap="home">返回院落</button>
+</view>
