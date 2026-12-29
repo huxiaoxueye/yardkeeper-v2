@@ -105,7 +105,7 @@ const load=async()=>{const p=newPage('pages/handover/index');await call(p,'onLoa
 const M=(path,body)=>direct(path,manager,'manager',yardId,body),O=(path,body)=>direct(path,owner,'owner',yardId,body)
 try{
  require(join(root,'app.js'));await call(app,'onLaunch',{})
- await run('CU-UI01','真实接手页面初始没有默认声明，照片未接线不允许相机或上传',async()=>{
+ await run('CU-UI01','真实接手页面初始没有默认声明，照片需显式选择，初始不调用相机或上传',async()=>{
   await signIn('demo-manager');manager=app.session.snapshot();await signIn('demo-owner');owner=app.session.snapshot()
   yardId=(await direct('/api/onboarding',manager,'manager',null,{name:'QA 交接院',ownerId:owner.identity.id})).yard.id
   const z=(await M('/api/zones',{name:'QA 分区'})).zone
@@ -113,7 +113,7 @@ try{
   await pick('demo-manager','manager',yardId)
   const p=await load();assert.equal(p.data.custodyDeclaration,'');assert.equal(p.data.custodyReady,true)
   const before=posts.length;await call(p,'mark',data({id:point.id,kind:'normal'}));await call(p,'create');assert.equal(posts.length,before)
-  const xml=readFileSync(join(root,'pages/handover/index.wxml'),'utf8');assert.match(xml,/交接照片上传未开放/);assert.doesNotMatch(xml,/bindtap="[^"]*(?:Photo|Evidence|Upload|Camera)[^"]*"/i);assert.equal(captureCalls.length,0)
+  const xml=readFileSync(join(root,'pages/handover/index.wxml'),'utf8');assert.match(xml,/交接照片上传未开放/);assert.equal(p.data.photoReady,true);assert.match(xml,/bindtap="takePhoto"/);assert.equal(p.data.items.some(i=>i.localPath),false);assert.equal(captureCalls.length,0)
  })
  await run('CU-UI02','真实0与未核空值分离、精确小数，丢回执重试同号',async()=>{
   const p=await load();await call(p,'mark',data({id:point.id,kind:'normal'}));await call(p,'declaration',data({value:'listed'}))

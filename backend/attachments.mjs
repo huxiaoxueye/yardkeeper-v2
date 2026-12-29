@@ -179,7 +179,7 @@ export function createAttachmentStore({db,authorize,resolveDraft,resolveObject,c
     if(!obj||obj.id!==id||obj.type!==type||obj.yardId!==ctx.yardId||obj.pointId!==pointId)missing()
     return obj
   }
-  function upload(rawCtx,input){
+  function upload(rawCtx,input,within=false){
     const ctx=context(rawCtx)
     permit('scope',ctx,{})
     if(!input||typeof input!=='object')invalid('附件请求无效')
@@ -196,7 +196,8 @@ export function createAttachmentStore({db,authorize,resolveDraft,resolveObject,c
     const at=now()
     if(capturedAt!==null&&capturedAt>at)invalid('拍摄时间大于接收时间')
     const hash=requestDigest([pointId,draftId,mime,input.sha256,bytes.length,capturedAt,source,reason])
-    return tx(()=>{
+    const run=within?fn=>{if(!db.isTransaction)throw Error("caller transaction required");return fn()}:tx
+    return run(()=>{
       inYard(ctx,pointId)
       const existing=receipt(ctx,'upload',key,hash)
       if(existing){
@@ -273,7 +274,7 @@ export function createAttachmentStore({db,authorize,resolveDraft,resolveObject,c
     return {metadata:present(r),bytes:Buffer.from(verifyOriginal(ctx,r)),headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Type':r.mime_type,'Content-Length':String(r.bytes),'Content-Disposition':'inline; filename="attachment"'}}
   }
   const readPreview=(ctx,id)=>{readMetadata(ctx,id);fail(404,'PREVIEW_NOT_GENERATED','预览未生成')}
-  return Object.freeze({upload,attach:(ctx,id,input)=>tx(()=>attachWithin(ctx,id,input)),attachWithin,review,readMetadata,readOriginal,readPreview})
+  return Object.freeze({upload:(ctx,input)=>upload(ctx,input),uploadWithin:(ctx,input)=>upload(ctx,input,true),attach:(ctx,id,input)=>tx(()=>attachWithin(ctx,id,input)),attachWithin,review,readMetadata,readOriginal,readPreview})
 }
 
 // Maintenance-only integrity audit. Do not expose via a public or routine user API.

@@ -263,3 +263,10 @@ GET /api/mandates 的 versions 原样保留。并列返回 frequencyReviews，�
 套餐内若存在 archiveOnly 项，管家提交和业主确认分别要求布尔值 `archiveUnrecognized:true`，否则返回 409。仅适用于本版无法执行的项目，双方也可选择重新登记或退回。退回无需勾选。系统不从勾选推算日期、合同次数或批准金额。请求仍使用原版本路径和幂等摘要。未增加独立签字或存档凭证，已确认版本不回填。
 
 详见[规则与验收范围](../docs/releases/v0.5.4.md)。
+
+## 私有交接照片（schema 10，覆盖上文早期版本照片限制）
+
+- GET /api/handover 返回 evidenceVersion 1。指定接手管家建草稿时可在 POST /api/handover 增加 photos 数组。无照片则省略。每张明确提供 pointId、mimeType、sha256、base64、captureSource（camera 或 unknown）。每点至多一张，每版最多八张，原始接收字节合计不超过 8 MiB，请求上限 12 MiB。默认验证 PNG；JPEG 仅在显式开启既有 Pillow 验证器时可用。页面相机可能压缩，系统仅保留实际接收的字节，无法由此证明拍摄地点、时间或实物交接。
+- 同一事务建立版本、清点、接收原件、绑定点位与提交人。不得提交已有附件 ID。更正须另建版本，不继承照片。版本 evidence 按点位编号排序，每项含 id、yardId、handoverId、pointId、uploadedBy、sha256、bytes、mimeType、receivedAt。保管物责任人仍由对应 custody 行记录，拍照提交人不自动承担实物保管责任。
+- 有照片时，提交、确认、退回须同时传 expectedContentRevision 和按读回顺序排列的 expectedEvidenceIds。照片缺失、摘要错误、版本或列表不符均停止。无照片旧版保留空数组。提交编号重试返回原回执，当前状态以重新查询为准。
+- GET /api/handover/:id/evidence/:attachmentId/original 在当前院和角色下重核指定身份、状态、唯一关联与字节摘要，响应 private, no-store。业主无权读取草稿及被覆盖的草稿。未提供公开入口、公开预览、跨业务复用、生产微信身份及现场签认。未完成真机相机、弱网、进程终止及临时文件清理验证。

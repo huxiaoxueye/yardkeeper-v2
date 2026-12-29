@@ -1,3 +1,4 @@
+import {saveEvidence,checkEvidence,sendEvidence,evidenceRows} from './handover-evidence.mjs'
 import {frequencyReview} from './frequency.mjs'
 import {custodyRead,writeCustody,verifyCustodyAction,managers,safeNote} from './custody.mjs'
 import {createHash,randomBytes,randomUUID} from 'node:crypto'
@@ -135,7 +136,7 @@ function overview(db,yardId){
 }
 function handoverRow(db,r){
  return {id:r.id,yardId:r.yard_id,revision:r.revision,state:r.state,authorId:r.author_id,createdAt:r.created_at,submittedAt:r.submitted_at,confirmedBy:r.confirmed_by,confirmedAt:r.confirmed_at,reason:r.reason,
- ...custodyRead(db,r),items:db.prepare('SELECT point_id AS pointId,kind,note FROM handover_items WHERE yard_id=? AND handover_id=? ORDER BY point_id').all(r.yard_id,r.id)}
+ ...custodyRead(db,r),evidence:evidenceRows(db,r),items:db.prepare('SELECT point_id AS pointId,kind,note FROM handover_items WHERE yard_id=? AND handover_id=? ORDER BY point_id').all(r.yard_id,r.id)}
 }
 function mandateRow(db,r){
  return {id:r.id,yardId:r.yard_id,revision:r.revision,state:r.state,authorId:r.author_id,createdAt:r.created_at,submittedAt:r.submitted_at,confirmedBy:r.confirmed_by,confirmedAt:r.confirmed_at,reason:r.reason,effectiveFrom:r.effective_from,effectiveTo:r.effective_to,
@@ -144,10 +145,11 @@ function mandateRow(db,r){
 function introRow(r){return {id:r.id,yardId:r.yard_id,pointId:r.point_id,revision:r.revision,state:r.state,title:r.title,summary:r.summary,authorId:r.author_id,createdAt:r.created_at,previewedBy:r.previewed_by,publishedBy:r.published_by,publishedAt:r.published_at,withdrawnAt:r.withdrawn_at}}
 const routes=new Set(['/api/onboarding','/api/onboarding/eligible-owners','/api/onboarding/demo-owners','/api/onboarding/start','/api/onboarding/activate','/api/zones','/api/points','/api/handover','/api/mandates','/api/public-intros','/api/public-settings'])
 const actionPattern=/^\/api\/(handover|mandates|public-intros)\/([A-Za-z0-9_-]{1,100})\/(submit|confirm|return|preview|publish|withdraw)$/
-export async function dispatchOnboarding(db,demo,req,res,{identity,context,json,send,fail}){
+export async function dispatchOnboarding(db,demo,req,res,{identity,context,json,send,fail,validators}){
  const path=new URL(req.url,'http://localhost').pathname,method=req.method, action=path.match(actionPattern)
- if(!routes.has(path)&&!action)return false
- if(method==='GET'&& !['/api/onboarding','/api/onboarding/eligible-owners','/api/onboarding/demo-owners','/api/zones','/api/handover','/api/mandates','/api/public-intros'].includes(path))return false
+ const photo=method==='GET'&&path.match(/^\/api\/handover\/([\w-]{1,100})\/evidence\/([\w-]{1,100})\/original$/)
+ if(!routes.has(path)&&!action&&!photo)return false
+ if(method==='GET'&&!photo&& !['/api/onboarding','/api/onboarding/eligible-owners','/api/onboarding/demo-owners','/api/zones','/api/handover','/api/mandates','/api/public-intros'].includes(path))return false
  if(method!=='GET'&&method!=='POST')return false
  const invalid=m=>fail(400,'INVALID_INPUT',m)
  const deny=m=>fail(403,'FORBIDDEN',m)
@@ -187,6 +189,7 @@ export async function dispatchOnboarding(db,demo,req,res,{identity,context,json,
    send(res,200,{owners});return true
   }
   const c=context(db,req),yard=c.yard.id
+  if(photo){handoverAccess(c);sendEvidence(db,c,photo[1],photo[2],res,notFound);return true}
   if(path==='/api/onboarding/eligible-owners'){
    if(!demo)fail(503,'BINDING_NOT_CONFIGURED','真实微信邀请与核验未配置；不能使用演示身份绑定。')
    manager(c)
@@ -200,7 +203,7 @@ export async function dispatchOnboarding(db,demo,req,res,{identity,context,json,
    const o=handoverAccess(c),current=latest(db,'handover_versions',yard)
    const people=managers(db,yard),eligible=new Set(people.map(m=>m.id))
    const rows=db.prepare("SELECT * FROM handover_versions WHERE yard_id=? AND (?=1 OR state NOT IN('draft','superseded')) ORDER BY revision DESC").all(yard,c.role==='manager'?1:0)
-   r={capabilities:{custodyVersion:1,evidenceVersion:0},managers:people,
+   r={capabilities:{custodyVersion:1,evidenceVersion:1},managers:people,
     allowedActions:c.role==='manager'&&!o.activated_at&&current?.state!=='submitted'?['create']:[],
     versions:rows.map(row=>{
      const v=handoverRow(db,row)
@@ -218,7 +221,7 @@ export async function dispatchOnboarding(db,demo,req,res,{identity,context,json,
  // Read session/context both before asynchronous parsing and inside the transaction.
  const globalCreate=path==='/api/onboarding'
  if(globalCreate)identity(db,req);else context(db,req)
- const body=await json(req)
+ const body=await json(req,path==='/api/handover'?12*1024*1024:undefined)
  const result=tx(db,()=>{
   let c
   if(globalCreate){
@@ -235,6 +238,11 @@ export async function dispatchOnboarding(db,demo,req,res,{identity,context,json,
   if(old){
    if(old.body_digest!==d)fail(409,'IDEMPOTENCY_CONFLICT','提交编号已对应其他内容。')
    const replay=JSON.parse(old.response_json)
+   if((path==='/api/handover'||action?.[1]==='handover')&&replay.version?.evidence?.length){
+    const row=db.prepare('SELECT * FROM handover_versions WHERE yard_id=? AND id=?').get(yard,replay.version.id)
+    if(!row)notFound()
+    checkEvidence(db,c,row,replay.version.evidence.map(a=>a.id))
+   }
    if(globalCreate&&!activeMember(db,replay.yard.id,c.i.id,'manager'))deny('新院落管理权限已经撤销。')
    return {...replay,replayed:true}
   }
@@ -288,7 +296,7 @@ export async function dispatchOnboarding(db,demo,req,res,{identity,context,json,
    event(c,'point:create',id);response={point:{id,yardId:yard,name,type,zoneId,shortNo,status:'not-recorded',code:null}}
   }else if(path==='/api/handover'||path==='/api/mandates'){
    const h=path.endsWith('handover'),table=h?'handover_versions':'mandate_versions'
-   shape(body,h?['items','clientRequestId','custodyDeclaration','custodyReason','custody']:['items','effectiveFrom','effectiveTo','clientRequestId']);managerDesignated(c)
+   shape(body,h?['items','clientRequestId','custodyDeclaration','custodyReason','custody','photos']:['items','effectiveFrom','effectiveTo','clientRequestId']);managerDesignated(c)
    if(!Array.isArray(body.items)||!body.items.length||body.items.length>150)invalid('必须填写 1 至 150 项。')
    const previous=latest(db,table,yard)
    if(previous?.state==='submitted')conflict('当前版本待业主决定，请先完成该决定。')
@@ -318,13 +326,15 @@ export async function dispatchOnboarding(db,demo,req,res,{identity,context,json,
     }
    }
    if(h)writeCustody(db,yard,id,body,invalid)
+   if(h&&body.photos!==undefined)saveEvidence(db,c,id,body.photos,validators,invalid,shape)
    event(c,h?'handover:draft':'mandate:draft',id)
    const row=db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(id);response={version:h?handoverRow(db,row):mandateRow(db,row)}
   }else if(action&&action[1]!=='public-intros'){
    const [,kind,id,op]=action,h=kind==='handover',table=h?'handover_versions':'mandate_versions'
    if(!['submit','confirm','return'].includes(op))notFound()
-   shape(body,h?['clientRequestId','reason','expectedContentRevision']:op==='return'?['clientRequestId','reason']:['clientRequestId','reason','archiveUnrecognized'])
+   shape(body,h?['clientRequestId','reason','expectedContentRevision','expectedEvidenceIds']:op==='return'?['clientRequestId','reason']:['clientRequestId','reason','archiveUnrecognized'])
    const r=db.prepare(`SELECT * FROM ${table} WHERE yard_id=? AND id=?`).get(yard,id);if(!r)notFound()
+   if(h){if(body.expectedEvidenceIds===null)invalid('照片核对列表不正确。');checkEvidence(db,c,r,body.expectedEvidenceIds)}
    if(h&&op!=='return')verifyCustodyAction(db,r,body,conflict)
    if(h&&op==='return'&&(r.custody_declaration!==null||body.expectedContentRevision!==undefined)&&body.expectedContentRevision!==r.content_revision)conflict('内容版本已变化，请重新核对。')
    if(latest(db,table,yard).id!==id)conflict('此版本已经不是当前版本。')

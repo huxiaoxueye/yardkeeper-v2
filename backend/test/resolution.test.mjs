@@ -207,7 +207,7 @@ test('exact v0.5.1 schema7 cold migration preserves prior issues, cancelled work
   assert.equal(old.schema_migrations.length,7);await x.close();x=null
   x=await launch(file)
   for(const name of tables){const rows=x.db.prepare('SELECT * FROM '+name+' ORDER BY rowid').all();assert.deepEqual(name==='schema_migrations'?rows.slice(0,7):rows,old[name],name)}
-  assert.equal(x.db.prepare('SELECT max(version) n FROM schema_migrations').get().n,9)
+  assert.equal(x.db.prepare('SELECT max(version) n FROM schema_migrations').get().n,10)
   assert.equal(x.db.prepare('SELECT count(*) n FROM issue_resolutions').get().n,0)
   assert.equal(x.db.prepare('PRAGMA foreign_key_check').all().length,0)
   const read=ok(await x.http('/api/reports/'+report.id,x.owner,s.y,'owner')).report;assert.deepEqual(read.content,report.content)

@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url'
 import {historicalBackend} from '../../qa/history-source.mjs'
 test('all released historical backend archives resolve to verified trees in current history',()=>{
  const repo=fileURLToPath(new URL('../..',import.meta.url))
- for(const version of ['v0.1.0','v0.1.1','v0.2.0','v0.3.0','v0.3.1','v0.4.0','v0.5.0','v0.5.1','v0.5.2','v0.5.3']){
+ for(const version of ['v0.1.0','v0.1.1','v0.2.0','v0.3.0','v0.3.1','v0.4.0','v0.5.0','v0.5.1','v0.5.2','v0.5.3','v0.5.4']){
   const r=historicalBackend(repo,version)
   assert.equal(execFileSync('git',['rev-parse',r.commit+'^{tree}'],{cwd:repo,encoding:'utf8'}).trim(),r.tree)
   assert.ok(Buffer.isBuffer(r.archive)&&r.archive.length>0)

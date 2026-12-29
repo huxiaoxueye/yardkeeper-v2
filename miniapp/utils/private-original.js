@@ -15,11 +15,12 @@ function purge(wxObj){
  try{return new Promise(resolve=>wxObj.getFileSystemManager().readdir({dirPath:root,success(r){Promise.all((r.files||[]).filter(n=>typeof n==='string'&&n.startsWith(PREFIX)).map(n=>erase(wxObj,root+'/'+n))).then(resolve)},fail(){resolve()}}))}
  catch(_){return Promise.resolve()}
 }
-function getBuffer(wxObj,base,headers,id,workOrderId){
+function getBuffer(wxObj,base,headers,id,workOrderId,handoverId){
  if(!base||typeof id!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(id))return Promise.reject(Error('原件地址未配置。'))
  const isWork=workOrderId!==undefined
  if(isWork&&(typeof workOrderId!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(workOrderId)))return Promise.reject(Error('工单原件地址无效。'))
- const route=isWork?'/api/work-orders/'+encodeURIComponent(workOrderId)+'/evidence/'+encodeURIComponent(id)+'/original':'/api/attachments/'+encodeURIComponent(id)+'/original'
+ if(handoverId!==undefined&&(isWork||typeof handoverId!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(handoverId)))return Promise.reject(Error('交接原件地址无效。'))
+ const route=handoverId?'/api/handover/'+handoverId+'/evidence/'+id+'/original':isWork?'/api/work-orders/'+encodeURIComponent(workOrderId)+'/evidence/'+encodeURIComponent(id)+'/original':'/api/attachments/'+encodeURIComponent(id)+'/original'
  return new Promise((resolve,reject)=>{
   wxObj.request({url:base+route,method:'GET',header:headers,responseType:'arraybuffer',timeout:15000,
    success(r){
@@ -31,10 +32,10 @@ function getBuffer(wxObj,base,headers,id,workOrderId){
   })
  })
 }
-async function materializeOriginal(wxObj,base,headers,metadata,requestId,stillAuthorized,workOrderId){
+async function materializeOriginal(wxObj,base,headers,metadata,requestId,stillAuthorized,workOrderId,handoverId){
  const a=metadata
  if(!a||!Number.isSafeInteger(a.bytes)||a.bytes<1||a.bytes>MAX_BYTES||!['image/png','image/jpeg'].includes(a.mimeType)||!/^[a-f0-9]{64}$/.test(a.sha256))throw Error('原件元数据无效。')
- const r=await getBuffer(wxObj,base,headers,a.id,workOrderId)
+ const r=await getBuffer(wxObj,base,headers,a.id,workOrderId,handoverId)
  if(!stillAuthorized())throw Object.assign(Error('权限或院落变化，停止查看原件'),{stale:true})
  const bytes=new Uint8Array(r.data)
  if(bytes.length!==a.bytes||sniff(bytes)!==a.mimeType||r.contentType.split(';')[0]!==a.mimeType||hashBytes(bytes)!==a.sha256)throw Error('原件字节、类型或 SHA256 与服务端元数据不一致。')

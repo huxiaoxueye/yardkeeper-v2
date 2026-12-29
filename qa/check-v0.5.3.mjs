@@ -76,8 +76,8 @@ try{
   assert.deepEqual(first.evidence,[]);assert.equal(ok(await hand(a,body),200).version.id,first.id)
   deny(await hand(a,{...body,custody:[common]}),409)
  })
- await run('CU02','业主看不到草稿，照片尚未配置不能假关联；跨院/非指定身份拒写',async()=>{
-  const v=ok(await get('/api/handover',a.mc));assert.equal(v.capabilities.custodyVersion,1);assert.equal(v.capabilities.evidenceVersion,0)
+ await run('CU02','业主看不到草稿，照片仅随草稿原子创建，不能假关联独立附件；跨院/非指定身份拒写',async()=>{
+  const v=ok(await get('/api/handover',a.mc));assert.equal(v.capabilities.custodyVersion,1);assert.equal(v.capabilities.evidenceVersion,1)
   assert.equal(ok(await get('/api/handover',a.oc)).versions.length,0)
   deny(await get('/api/handover',ctx(other,a.yard,'owner')))
   db.prepare('INSERT INTO memberships(identity_id,yard_id,role) VALUES(?,?,?)').run(dual.identity.id,a.yard,'manager')

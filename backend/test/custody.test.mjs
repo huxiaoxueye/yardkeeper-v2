@@ -33,7 +33,7 @@ test('actual HTTP custody precision, rejection, explicit version, owner confirma
  assert.equal((await a.req('/api/handover',other,yard,'owner')).status,403)
  assert.equal((await a.req('/api/handover',visitor,yard,'owner')).status,403)
  assert.equal(ok(await a.req('/api/handover',owner,yard,'owner'),200).versions.length,0)
- const view=ok(await a.req('/api/handover',manager,yard,'manager'),200);assert.equal(view.capabilities.evidenceVersion,0);assert.deepEqual(view.versions[0].allowedActions,['submit'])
+ const view=ok(await a.req('/api/handover',manager,yard,'manager'),200);assert.equal(view.capabilities.evidenceVersion,1);assert.deepEqual(view.versions[0].allowedActions,['submit'])
  assert.equal((await m('/api/handover/'+r.id+'/submit',{expectedContentRevision:0})).status,409)
  ok(await m('/api/handover/'+r.id+'/submit',{expectedContentRevision:1}))
  assert.equal((await m('/api/handover/'+r.id+'/confirm',{expectedContentRevision:1})).status,403)
@@ -78,7 +78,7 @@ test('actual prior schema8 API confirmed handover and authorization survive sche
  ok(await m('/api/mandates/'+md.id+'/submit'));ok(await o('/api/mandates/'+md.id+'/confirm'));ok(await m('/api/onboarding/activate'))
  const old=a.app.db.prepare('SELECT * FROM handover_versions WHERE id=?').get(hand.id)
  assert.equal(a.app.db.prepare('SELECT max(version) AS n FROM schema_migrations').get().n,8);await a.close();a=null
- b=await launch(createApp,{demo:true,dbPath});assert.equal(b.app.db.prepare('SELECT max(version) AS n FROM schema_migrations').get().n,9)
+ b=await launch(createApp,{demo:true,dbPath});assert.equal(b.app.db.prepare('SELECT max(version) AS n FROM schema_migrations').get().n,10)
  const owner=await b.login('demo-owner'),manager=await b.login('demo-manager')
  const list=ok(await b.req('/api/handover',owner,yard,'owner'),200)
  assert.equal(list.versions[0].id,hand.id);assert.equal(list.versions[0].custodyDeclaration,null);assert.equal(list.versions[0].contentRevision,0);assert.deepEqual(list.versions[0].custody,[])

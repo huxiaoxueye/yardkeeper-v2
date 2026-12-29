@@ -1,7 +1,7 @@
 import {dispatchIssueResolution} from './issue-resolution.mjs'
 import {dispatchReports} from './report.mjs'
 import {dispatchWorkOrder,workorderHomeDecisions} from './workorder-http.mjs'
-import {createAttachmentStore,decodeAttachmentBase64,defaultMediaValidators} from './attachments.mjs'
+import {AttachmentError,createAttachmentStore,decodeAttachmentBase64,defaultMediaValidators} from './attachments.mjs'
 import {createPillowJpegValidator} from './pillow-jpeg.mjs'
 import {dispatchObservation,observationHome,lastObservedStatus,fieldToday} from './observation.mjs'
 import {dispatchPlanning} from './planning.mjs'
@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url'
 import { openDb, tx, managerCandidates } from './db.mjs'
 import { createRequest, listRequests, detail, parseCommand, command, today } from './lifecycle.mjs'
 
-const VERSION='0.5.4'
+const VERSION='0.5.5'
 const roles = new Set(['owner','manager'])
 const workDependencies=()=>({serviceAuthorization,serviceScope,createAttachmentStore,decodeAttachmentBase64,validators:process.env.YK_ENABLE_JPEG==='1'?{...defaultMediaValidators,'image/jpeg':createPillowJpegValidator()}:defaultMediaValidators})
 const now=()=>new Date().toISOString()
@@ -135,7 +135,7 @@ async function dispatch(db,demo,req,res) {
   if(await dispatchWorkOrder(db,demo,req,res,{context,json,send,fail,...workDependencies()}))return
   if(await dispatchObservation(db,demo,req,res,{context,json,send,fail,jpeg:process.env.YK_ENABLE_JPEG==='1'}))return
   if(await dispatchPlanning(db,demo,req,res,{context,json,send,fail}))return
-  if(await dispatchOnboarding(db,demo,req,res,{identity,context,json,send,fail}))return
+  if(await dispatchOnboarding(db,demo,req,res,{identity,context,json,send,fail,validators:workDependencies().validators}))return
   if(path==='/api/health'&&method==='GET')return send(res,200,{ok:true,version:VERSION,demo,wechatConfigured:false})
   if(path==='/api/wechat/session'&&method==='POST') {req.resume();fail(503,'WECHAT_NOT_CONFIGURED','真实微信登录和身份绑定尚未配置；不能以演示替代。')}
   if(path==='/api/demo/identities'&&method==='GET') {
@@ -239,7 +239,7 @@ export function createApp({demo=false,dbPath=':memory:'}={}) {
   const server=createServer({requestTimeout:15000,headersTimeout:5000,maxHeaderSize:8192},async(req,res)=>{
     try{await dispatch(db,demo,req,res)}catch(e){
       if(!res.headersSent) {
-        if(e instanceof ApiError)send(res,e.status,{error:{code:e.code,message:e.message,...(e.details??{})}})
+        if(e instanceof ApiError||e instanceof AttachmentError)send(res,e.status,{error:{code:e.code,message:e.message,...(e.details??{})}})
         else send(res,500,{error:{code:'INTERNAL_ERROR',message:'服务暂时不可用。'}})
       }else res.end()
       req.resume()

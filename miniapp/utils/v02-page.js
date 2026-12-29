@@ -111,7 +111,7 @@ function pageBase({key,initial,scope,load}) {
       }catch(e){
         if(this._seq!==seq||e.stale||!this.session.isCurrent(s))return
         if(e.status===401){this.session.reset();api.entry();return}
-        if([400,403,404,422].includes(e.status)||(e.status===409&&e.code==='STATE_CONFLICT')){
+        if((entry.action==='/api/handover'&&[413,415].includes(e.status))||[400,403,404,422].includes(e.status)||(e.status===409&&e.code==='STATE_CONFLICT')){
           if(sameEntry(map,key,entry))map.delete(key)
           this.setData({error:api.issueText(e),busy:false,pending:false,pendingSummary:''})
           if(e.status===403||e.status===404)this.setData({blocked:true})
