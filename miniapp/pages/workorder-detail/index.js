@@ -30,7 +30,7 @@ Page({
   const expenses=rows(r.expenses).map(x=>({...x,categoryText:categoryText(x.category),amountText:money(x.amountMinor),timeText:chinaText(x.incurredAt)}))
   const reconciliations=rows(r.reconciliations).filter(x=>id(x.id)).map(x=>({...x,amountText:money(x.totalMinor??x.actualTotalMinor)}))
   const disputes=rows(r.disputes)
-  const data={historicalEvidenceIds:issue?rows(issue.historicalEvidenceRefs).filter(id):[],order:showOrder(o),issue,allowedActions,evidenceOptions,grants,expenses,completions,reconciliations,disputes,
+  const data={hasBefore:evidenceOptions.some(x=>x.kind==='before'),hasAfter:evidenceOptions.some(x=>x.kind==='after'),historicalEvidenceIds:issue?rows(issue.historicalEvidenceRefs).filter(id):[],order:showOrder(o),issue,allowedActions,evidenceOptions,grants,expenses,completions,reconciliations,disputes,
     scopeOptions:rows(o.scope),canQuotes:rows(r.quotes).length>0||allowedActions.some(a=>['create-quote','submit-quote','decide-quote','ask-quote','reply-quote','withdraw-quote'].includes(a))}
   return {...data,...E.evidenceData(this,o,s,r),actionItems:allowedActions.filter(x=>Object.prototype.hasOwnProperty.call(commandLabels,x)&&availableAction(x,o,data)).map(x=>({id:x,label:commandLabels[x]}))}
  }}),

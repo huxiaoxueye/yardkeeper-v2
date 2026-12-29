@@ -1,9 +1,10 @@
+const preview=require('../../utils/private-preview')
 const api=require('../../utils/api')
 const H=require('../../utils/inspection')
 const {orderState}=require('../../utils/v04-workorder')
 const {cameraPhoto,readCandidate}=require('../../utils/photo-transfer')
 const {materializeOriginal,erase,purge}=require('../../utils/private-original')
-const initial=()=>({yardName:'',sourceText:'',scanContext:false,point:null,configs:[],configPicker:[],candidates:[],issues:[],latest:null,history:[],historyError:'',tasks:[],linkChoices:[],privateOriginal:null,canObserve:false,manualConfirmed:false,replayOnly:false,loading:true,blocked:false,mismatch:false,mode:'observe',issue:null,form:H.defaultForm(),activeConfig:null,photoRows:[],resultOptions:H.RESULT_OPTIONS,busy:false,pending:false,error:'',receipt:null,aux:null,auxPending:false,auxReason:'',auxTaskId:'',resolveDraft:null,resolveReason:'',resolveConfirmed:false,resolvePending:false,resolutionDetail:null})
+const initial=()=>({yardName:'',sourceText:'',scanContext:false,point:null,configs:[],configPicker:[],candidates:[],issues:[],latest:null,history:[],historyError:'',tasks:[],linkChoices:[],...preview.initial,privateOriginal:null,canObserve:false,manualConfirmed:false,replayOnly:false,loading:true,blocked:false,mismatch:false,mode:'observe',issue:null,form:H.defaultForm(),activeConfig:null,photoRows:[],resultOptions:H.RESULT_OPTIONS,busy:false,pending:false,error:'',receipt:null,aux:null,auxPending:false,auxReason:'',auxTaskId:'',resolveDraft:null,resolveReason:'',resolveConfirmed:false,resolvePending:false,resolutionDetail:null})
 function eventId(e,name){return e&&e.currentTarget&&e.currentTarget.dataset&&e.currentTarget.dataset[name]}
 const statusPhoto=s=>({captured:'待上传',uploading:'正在上传',failed:'未确认，请重试',uploaded:'已收到照片回执'})[s]||'状态待核对'
 function version(v){return v&&Number.isSafeInteger(v.version)&&v.version>=1}
@@ -205,7 +206,10 @@ Page({
   if(!this.details)return []
   return [...new Set([...(this.details.latest?H.list(this.details.latest.attachmentIds):[]),...H.list(this.details.history).flatMap(o=>H.list(o.attachmentIds)),...this.details.issues.flatMap(i=>H.list(i.attachmentIds))])]
  },
- clearOriginal(){
+ openPreview(e){return preview.open(this,e.currentTarget.dataset.id,false)},
+  closePreview(){preview.release(this)},
+  clearOriginal(){
+   preview.release(this)
   const path=this.privateFile;this.privateFile=null;this.originalSeq=(this.originalSeq||0)+1
   if(path)erase(wx,path)
   if(this.data&&this.data.privateOriginal)this.setData({privateOriginal:null})

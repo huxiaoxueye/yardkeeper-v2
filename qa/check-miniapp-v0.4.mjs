@@ -1,3 +1,4 @@
+import {enabled,supported} from './private-preview.mjs'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {deflateSync} from 'node:zlib'
@@ -198,6 +199,41 @@ try{
   assert.equal(posts.filter(x=>x.path===base+'/evidence-finalize/'+old).length,1)
  })
 
+ if(supported)await run('PV-UI02','同单明确处理前后逐张选择、缺侧不猜、失败清除两侧、原件可独立打开',()=>enabled(async()=>{
+  const base='/api/work-orders/'+order.id
+  async function add(kind){
+   const version=(await M(base)).order.version
+   const d=(await M(base+'/evidence/drafts',{kind,title:'合成'+kind,expectedVersion:version})).draft
+   const a=(await M(base+'/evidence-upload/'+d.id,{mimeType:'image/png',sha256:digest,base64:bytes.toString('base64'),captureSource:'unknown'})).receipt
+   await M(base+'/evidence-finalize/'+d.id,{attachmentId:a.id,expectedVersion:version})
+   return a.id
+  }
+  const before=await add('before'),first=await load('workorder-detail',{id:order.id})
+  assert.equal(first.data.hasBefore,true);assert.equal(first.data.hasAfter,false)
+  const after=await add('after'),p=await load('workorder-detail',{id:order.id}),n=posts.length
+  assert.equal(p.data.hasAfter,true)
+  await call(p,'openPreview',data({id:after}));assert.equal(p.data.previewImages.length,1,p.data.previewError)
+  await call(p,'openPreview',data({id:before}))
+  assert.deepEqual(p.data.previewImages.map(x=>x.id),[before,after])
+  assert.equal(privateFiles.size,2)
+  assert.ok(requests.includes(base+'/evidence/'+before+'/preview'))
+  assert.ok(!requests.includes('/api/attachments/'+before+'/preview'))
+  failBefore=base+'/evidence/'+after+'/preview'
+  await call(p,'openPreview',data({id:before}))
+  assert.ok(p.data.previewError);assert.equal(privateFiles.size,0)
+  await call(p,'openOriginal',data({id:after}));assert.deepEqual(privateFiles.get(p.data.privateOriginal.path),bytes)
+  await call(p,'onHide');assert.equal(privateFiles.size,0);assert.equal(posts.length,n)
+  const late=await load('workorder-detail',{id:order.id})
+  await call(late,'openPreview',data({id:before}))
+  releaseHold=null;holdPath=base+'/evidence/'+after+'/preview'
+  const pendingPreview=late.openPreview(data({id:after}))
+  try{
+   for(let i=0;i<200&&!releaseHold;i++)await new Promise(r=>setTimeout(r,10))
+   assert.ok(releaseHold);assert.equal(privateFiles.size,1)
+   late.onHide();assert.equal(privateFiles.size,0)
+  }finally{releaseHold?.();releaseHold=null;await pendingPreview;await idle()}
+  assert.equal(privateFiles.size,0);assert.equal(late.data.previewImages.length,0)
+ }))
  await run('W-UI08','增项报价变为230总上限，审批后才继续，实支210只登记一次',async()=>{
   const p=await load('workorder-quote',{id:order.id})
   await call(p,'change',data({field:'newScope'},'QA 增项材料'));await call(p,'addScope')

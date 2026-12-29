@@ -10,8 +10,20 @@
    <button wx:if="{{canQuotes}}" class="primary" bindtap="quotes" disabled="{{evidencePending||viewBusy||busy}}">核对报价版本与授权</button>
    <view wx:for="{{expenses}}" wx:key="expenseKey" class="item">{{item.categoryText}} · {{item.amountText}} 元<view class="sub">{{item.timeText}} · {{item.authorized===true?'已在授权范围内':item.authorized===false?'未授权，待核对':'授权状态待核对'}}</view><view class="sub">凭据引用：{{item.evidenceRef}}</view></view>
   </view>
-  <view class="card"><view class="title">处理过程与证据</view><view class="sub">只显示服务端核准的本工单证据。未生成独立预览；授权后重新读取并核验接收到的原件，不证明实地留痕。</view>
-  <view wx:for="{{evidenceOptions}}" wx:key="id" class="item"><view>{{item.label}} · {{item.kindText}}</view><view class="sub">{{item.id}}</view><button class="secondary" data-id="{{item.id}}" bindtap="openOriginal" disabled="{{busy||viewBusy}}">核对并查看私有原件</button></view>
+  <view class="card"><view class="title">处理过程与证据</view><view class="sub">只显示服务端核准的本工单证据。预览按需生成。授权后重新读取并核验接收到的原件，不证明实地留痕。</view>
+  <view class="sub">逐张选择明确标注的处理前和处理后照片并排核对。角度与现场位置需人工确认。</view>
+  <view wx:if="{{!hasBefore}}">缺少可核实的处理前照片</view>
+  <view wx:if="{{!hasAfter}}">缺少可核实的处理后照片</view>
+  <view wx:if="{{previewBusy}}" class="info">正在核验私有预览…</view>
+  <view wx:if="{{previewError}}" class="error">{{previewError}}</view>
+  <view wx:if="{{previewImages.length}}" class="card">
+   <view class="sub">轻量派生图，仅供查看。细节请另开原件。</view>
+   <view style="display:flex"><view wx:for="{{previewImages}}" wx:key="id" style="flex:1;min-width:0">
+    <view class="title">{{item.label}}</view><image src="{{item.path}}" mode="widthFix" style="width:100%" binderror="closePreview"/>
+   </view></view>
+   <button class="simple" bindtap="closePreview">关闭并清除预览</button>
+  </view>
+  <view wx:for="{{evidenceOptions}}" wx:key="id" class="item"><view>{{item.label}} · {{item.kindText}}</view><view class="sub">{{item.id}}</view><button class="simple" data-id="{{item.id}}" bindtap="openPreview" disabled="{{busy||viewBusy||previewBusy}}">预览 · {{item.kindText}}</button><button class="secondary" data-id="{{item.id}}" bindtap="openOriginal" disabled="{{busy||viewBusy}}">核对并查看私有原件</button></view>
   <view wx:if="{{!evidenceOptions.length}}" class="sub">暂无可核实证据。</view>
   <view wx:for="{{historicalEvidenceIds}}" wx:key="*this" class="item">历史原件 · 不作当前证明<button class="secondary" data-id="{{item}}" bindtap="openOriginal" disabled="{{busy||viewBusy}}">核权查看历史原件</button></view><view wx:if="{{evidenceError}}" class="error">{{evidenceError}}</view>
   <view wx:if="{{privateOriginal}}" class="card tinted"><view class="title">已核对原件</view><view class="sub">{{privateOriginal.previewText}}</view><image src="{{privateOriginal.path}}" mode="widthFix" style="width:100%"/><view class="sub">接收时间 {{privateOriginal.receivedAt}}；拍摄时间 {{privateOriginal.capturedAt}}；{{privateOriginal.bytes}} 字节</view><button class="simple" bindtap="clearOriginal">关闭原件并清除本地临时文件</button></view>

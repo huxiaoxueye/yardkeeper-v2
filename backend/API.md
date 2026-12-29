@@ -1,4 +1,4 @@
-# 院管家 V2 v0.6.4 API（本地演示；非微信联调）
+# 院管家 V2 v0.6.5 API（本地演示；非微信联调）
 
 - Node.js 24+，SQLite 单实例；演示数据库与非演示数据库严格分离。
 - 所有响应为 JSON，成功返回对应对象，失败 `{error:{code,message}}`；`Cache-Control: no-store`。
@@ -124,7 +124,7 @@ schema_migrations 版本 3 与 onboarding 子迁移检查摘要同事务写入�
 | POST /api/attachments | {pointId,draftId,clientRequestId,mimeType,sha256,base64,capturedAt?,captureSource:"camera"或"album"或"unknown",backfillReason?} -> {yardId,receipt,replayed}；逐张真实收到文件且 SHA 核对，尚非业务提交 |
 | GET /api/attachments/:id | {yardId,attachment}；metadata、previewStatus:"not-generated"、可复核能力；私有草稿仅作者，已关联照片须再次核权 |
 | GET /api/attachments/:id/original | 验 SHA 和长度后返回私有二进制，Cache-Control:private,no-store；不返回内部存储键或永久分享地址 |
-| GET /api/attachments/:id/preview | 有权者明确404 PREVIEW_NOT_GENERATED；未生成，不把原件冒充缩略图 |
+| GET /api/attachments/:id/preview | 已关联观察照片可按需派生，默认 404 PREVIEW_NOT_GENERATED，详见 v0.6.5 |
 | POST /api/attachments/:id/review | 有效接手责任管家，{decision:"reviewed"或"rejected",reason?,clientRequestId} -> {yardId,receipt,replayed}；拒绝须理由，保留原件历史，照片复核不代表任务复核 |
 | POST /api/observations | {pointId,draftId,clientRequestId,result,serviceCode?,problemOption?,note?,reading?,readingUnit?,observedAt?,backfillReason?,attachmentIds:[],safeReason?,recheckDate?,issueId?} -> {yardId,observation,issue,replayed} |
 | GET /api/observations?pointId= 或 /:id | {yardId,observations} 或 {yardId,observation}，原事实保留，非公开 |
@@ -305,3 +305,13 @@ GET /api/inspection-progress 复用登录身份、院落及角色头。只接受
 接口不提供跨点到访会话、自动完成或批量复核。
 
 已复核任务保留原始 state=reviewed。进度按当时配置和当前有效关联检查照片。必需照片缺失，或关联原件被退回、不可读、长度或摘要不符时，status=evidence-check，canOpen=false，不计入 reviewedNormal。只返回核对状态，不返回照片编号或原件。无需附图且未附图的正常记录仍按原规则统计。
+
+## v0.6.5 私有照片预览
+
+- GET /api/attachments/:id/preview 仅限已关联观察照片，沿用原件读权。可读的退回历史仍保持原质量状态。
+- GET /api/work-orders/:id/evidence/:attachmentId/preview 使用本工单原件关系及权限检查，含可读的来源证据。工单专用照片不可从通用预览入口读取。未关联草稿及交接图片不提供预览。
+- 成功返回 image/jpeg、Cache-Control private, no-store、X-Preview-Kind derived、X-Preview-SHA256 及 X-Source-SHA256。请求仍须本人登录、选院及角色头。没有公开地址、存储键或可复用访问令牌。
+- 授权原件经长度和 SHA-256 校验后派生。返回前再核原件、状态及权限。默认不生成，404 PREVIEW_NOT_GENERATED。缺少有效解码器、超时或未开启 JPEG 支持时返回 503 PREVIEW_UNAVAILABLE，解码或限额失败返回 422 PREVIEW_INVALID。损坏原件沿用原件完整性错误。以上失败均不下发原图。
+- 原件元数据 previewStatus 仍表示没有持久预览。schema 11 和 preview_key 约束保持。备份只需原库，恢复后按相同环境重新生成。
+
+本地启用与限制见 [v0.6.5](../docs/releases/v0.6.5.md)。

@@ -1,3 +1,4 @@
+import {supported,enabled,limits,generated,checkImage} from './private-preview.mjs'
 import assert from 'node:assert/strict'
 import {createHash,randomUUID} from 'node:crypto'
 import {deflateSync} from 'node:zlib'
@@ -129,6 +130,30 @@ try{
   assert.equal(count('issues',a.id),0)
   assert.deepEqual(ok(await get('/api/attachments/'+photo.id+'/original',a.owner,{binary:true})),bytes)
  })
+ if(supported)await run('PV01','观察图按需派生、无缓存、原件及全部表不变、禁用和失权拒绝',async()=>{
+  const path='/api/attachments/'+photo.id+'/preview'
+  const snapshot=()=>db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map(({name})=>[name,sha(JSON.stringify(db.prepare('SELECT * FROM "'+name+'"').all()))])
+  delete process.env.YK_ENABLE_PRIVATE_PREVIEW
+  deny(await get(path,a.owner),404)
+  const before=snapshot()
+  await enabled(async()=>{
+   const r=await get(path,a.owner,{binary:true}),derived=ok(r,200)
+   assert.notDeepEqual(derived,bytes);assert.equal(r.headers.get('content-type'),'image/jpeg')
+   assert.equal(r.headers.get('x-source-sha256'),digest);assert.equal(r.headers.get('x-preview-sha256'),sha(derived))
+   assert.match(r.headers.get('cache-control'),/private, no-store/)
+   assert.deepEqual(ok(await get(path,a.manager,{binary:true})),derived)
+   deny(await get(path,b.manager));deny(await get(path,{}),401)
+   const member=db.prepare("UPDATE memberships SET active=? WHERE yard_id=? AND identity_id=? AND role='owner'")
+   member.run(0,a.id,owner.identity.id)
+   try{deny(await get(path,a.owner),403)}finally{member.run(1,a.id,owner.identity.id)}
+   const damage=db.prepare('UPDATE attachment_originals SET data=? WHERE storage_key=(SELECT storage_key FROM attachments WHERE id=?)')
+   damage.run(Buffer.alloc(bytes.length),photo.id)
+   try{assert.equal((await get(path,a.owner)).status,500)}finally{damage.run(bytes,photo.id)}
+   assert.deepEqual(ok(await get('/api/attachments/'+photo.id+'/original',a.owner,{binary:true})),bytes)
+  })
+  assert.deepEqual(snapshot(),before)
+ })
+ if(supported)await run('PV02','独立 PNG 派生，尺寸、像素、输入、格式、损坏、缺解码器、超时及元数据',limits)
  await run('S4-B06','同提交编号重试不制造重复事实、照片、任务；显式复核才通过',async()=>{
   const replay=ok(await post('/api/observations',a.manager,req1),200);assert.equal(replay.replayed,true);assert.equal(replay.observation.id,observation.id)
   deny(await post('/api/observations',a.manager,{...req1,result:'abnormal'}),409)
@@ -416,6 +441,25 @@ try{
    assert.equal((await progress(y.manager)).counts.reviewedNormal,1)
   }
  })
+ if(supported)await run('PV03','启用 JPEG 真实上传、草稿拒绝、退回历史可核对、去 EXIF 与原件仍独立',()=>enabled(async()=>{
+  const y=await created('合成 JPEG',owner),[p]=await build(y,[['合成照片点','J1',['sample']]])
+  const d=await draft(y,p),jpeg=generated('JPEG')
+  process.env.YK_ENABLE_JPEG='1'
+  try{
+   const pic=ok(await upload(y,p,d,{mimeType:'image/jpeg',base64:jpeg.toString('base64'),sha256:sha(jpeg)})).receipt
+   const path='/api/attachments/'+pic.id
+   deny(await get(path+'/preview',y.manager));deny(await get(path+'/preview',y.owner))
+   ok(await observe(y,p,d,{result:'normal',attachmentIds:[pic.id]}))
+   const thumb=ok(await get(path+'/preview',y.owner,{binary:true}))
+   checkImage(thumb);assert.notDeepEqual(thumb,jpeg)
+   ok(await post(path+'/review',y.manager,{decision:'rejected',reason:'合成质量退回'}))
+   assert.deepEqual(ok(await get(path+'/preview',y.owner,{binary:true})),thumb)
+   assert.equal(ok(await get(path,y.owner)).attachment.state,'rejected')
+   delete process.env.YK_ENABLE_JPEG
+   assert.equal((await get(path+'/preview',y.owner)).status,503)
+   assert.deepEqual(ok(await get(path+'/original',y.owner,{binary:true})),jpeg)
+  }finally{delete process.env.YK_ENABLE_JPEG}
+ }))
  await run('IP05','北京时间最后一秒与次日零点，按当前排期日分开，过期资格不续查',async()=>{
   const RealDate=Date,selected=day()
   let at=RealDate.parse(selected+'T15:59:59Z')

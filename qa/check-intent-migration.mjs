@@ -1,3 +1,4 @@
+import {enabled,supported} from './private-preview.mjs'
 import assert from 'node:assert/strict'
 import {mkdtempSync,copyFileSync,writeFileSync,rmSync,readFileSync} from 'node:fs'
 import {fileURLToPath,pathToFileURL} from 'node:url'
@@ -68,9 +69,19 @@ try{
   const expected=await fetchAPI(active,'/api/mandate-intents',headers),rows=active.db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all()
   const all=(db)=>rows.map(({name})=>[name,sha(JSON.stringify(db.prepare('SELECT * FROM "'+name+'"').all()))])
   const complete=all(active.db);assert.ok(active.db.prepare('SELECT count(*) n FROM mandate_intent_events').get().n>=2)
+  const preview=async app=>enabled(async()=>{
+   const row=app.db.prepare("SELECT l.attachment_id,l.yard_id FROM attachment_links l JOIN onboarding_yards y ON y.yard_id=l.yard_id WHERE y.owner_id='demo-owner' AND l.object_type='observation' LIMIT 1").get()
+   assert.ok(row)
+   const r=await fetch('http://127.0.0.1:'+app.server.address().port+'/api/attachments/'+row.attachment_id+'/preview',{headers:{...headers,'X-Yard-Id':row.yard_id}})
+   assert.equal(r.status,200)
+   const b=Buffer.from(await r.arrayBuffer());assert.equal(sha(b),r.headers.get('x-preview-sha256'))
+   return b
+  })
+  const thumbnail=supported?await preview(active):null
   const actualBackup=await createBackup(dbPath,join(dir,'new-schema-backup'))
   const actualRestore=restoreBackup(join(dir,'new-schema-backup'),join(dir,'new-schema-restored'),actualBackup.manifestSha256)
   copy=await start(join(actualRestore.directory,'database.sqlite'))
+  if(supported)assert.deepEqual(await preview(copy),thumbnail)
   assert.deepEqual(all(copy.db),complete);assert.deepEqual(await fetchAPI(copy,'/api/mandate-intents',headers),expected);assert.deepEqual(all(active.db),complete)
  }finally{for(const a of [active,copy])if(a)await a.close();globalThis.Date=RealDate}
  console.log(JSON.stringify({id:'MI-MIG',state:'PASS',detail:'v0.6.2 原表与照片、备份恢复重迁移、旧程序拒开、损坏拒开'}))

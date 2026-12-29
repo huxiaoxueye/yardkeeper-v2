@@ -1,3 +1,4 @@
+import {sendPreview} from './private-preview.mjs'
 import {progress} from './inspection-progress.mjs'
 import {issueStatus,resolutionRow,sourceLocked} from './issue-resolution.mjs'
 import {createHash,randomUUID} from 'node:crypto'
@@ -328,7 +329,11 @@ export async function dispatchObservation(db,demo,req,res,{context,json,send,fai
    const c=context(db,req),yard=c.yard.id
    if(kind==='attachments'){
      const store=attachmentStore(db,{jpeg})
-     if(op==='preview')store.readPreview(scopeOf(c),id)
+     if(op==='preview')return sendPreview(res,()=>{
+       const current=context(db,req)
+       if(!db.prepare("SELECT 1 FROM attachment_links WHERE yard_id=? AND attachment_id=? AND object_type='observation'").get(current.yard.id,id))missing()
+       return store.readOriginal(scopeOf(current),id)
+     })
      if(op==='original'){
        const r=store.readOriginal(scopeOf(c),id);res.writeHead(200,r.headers);res.end(r.bytes);return true
      }

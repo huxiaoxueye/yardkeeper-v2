@@ -1,3 +1,4 @@
+import {supported,enabled} from './private-preview.mjs'
 import assert from 'node:assert/strict'
 import {createHash,randomUUID} from 'node:crypto'
 import {deflateSync} from 'node:zlib'
@@ -232,6 +233,21 @@ try{
   deny(await post(p+'/evidence-finalize/'+draft.id,mc,{attachmentId:upload.id,expectedVersion:v}))
   const abandoned=ok(await act('evidence-abandon/'+draft.id,{},mc,w.id));assert.equal(abandoned.receipt.originalsRetained,true)
   deny(await get(p+'/evidence/'+upload.id+'/original',oc))
+ })
+ if(supported)await run('PV04','工单证据只按本单核权，错单、通用入口、非本人和撤权拒绝',async()=>{
+  const src=await source(),w=await make(src.issue),aid=await evidence('before',w.id)
+  const path='/api/work-orders/'+w.id+'/evidence/'+aid
+  deny(await get(path+'/preview',oc),404)
+  await enabled(async()=>{
+   const r=await get(path+'/preview',oc,{binary:true});assert.equal(sha(ok(r)),r.headers.get('x-preview-sha256'))
+   assert.deepEqual(ok(await get(path+'/original',oc,{binary:true})),bytes)
+   deny(await get('/api/attachments/'+aid+'/preview',mc))
+   deny(await get('/api/work-orders/'+order.id+'/evidence/'+aid+'/preview',oc))
+   deny(await get(path+'/preview',ctx(dual,yard,'manager')))
+   const member=db.prepare("UPDATE memberships SET active=? WHERE yard_id=? AND identity_id=? AND role='owner'")
+   member.run(0,yard,owner.identity.id)
+   try{deny(await get(path+'/preview',oc),403)}finally{member.run(1,yard,owner.identity.id)}
+  })
  })
  await run('W-QA07','授权未明确次数时禁止合同派工；停权后不能读取原图或新写',async()=>{
   const x=await setup('每日');const src=await source(x.mc,x.point),w=await make(src.issue,x.mc)

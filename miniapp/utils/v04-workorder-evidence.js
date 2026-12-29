@@ -1,3 +1,4 @@
+const preview=require('./private-preview')
 const api=require('./api')
 const {rows,txt,id,validOrder,chinaText}=require('./v04-workorder')
 const {cameraPhoto,readCandidate}=require('./photo-transfer')
@@ -5,7 +6,7 @@ const {materializeOriginal,erase,purge}=require('./private-original')
 const labels={before:'处理前',progress:'处理中',after:'处理后',completion:'完工证据',expense:'实际费用凭据',reconciliation:'核账依据','dispute-resolution':'费用异议解决依据',source:'原问题证据'}
 const kinds=Object.keys(labels).filter(k=>k!=='source')
 const stateText={captured:'本地相机文件待上传',creating:'草稿回执待核对',uploading:'上传回执待核对',uploaded:'原件已收到，尚未关联工单',finalizing:'关联回执待核对',abandoning:'放弃草稿回执待核对',conflict:'证据版本或权限发生冲突，停止关联','conflict-abandon':'旧草稿已重新确认，须明确放弃，不可关联'}
-const initialEvidence={evidenceKinds:[],evidenceDraftView:null,evidencePending:false,evidenceKind:'',evidenceTitle:'',evidenceError:'',privateOriginal:null,viewBusy:false,historicalEvidenceIds:[]}
+const initialEvidence={evidenceKinds:[],evidenceDraftView:null,evidencePending:false,evidenceKind:'',evidenceTitle:'',evidenceError:'',...preview.initial,privateOriginal:null,viewBusy:false,historicalEvidenceIds:[]}
 function key(orderId){return '__v04:evidence:'+orderId}
 function matches(r,o,s){return !!(r&&o&&s&&s.context&&r.orderId===o.id&&r.pointId===o.pointId&&r.yardId===s.context.yardId&&r.actorId===s.identity.id&&s.context.role==='manager')}
 function recordFor(page){const r=page.session.getDraft(key(page.orderId));return matches(r,page.data.order,page.s)?r:null}
@@ -158,7 +159,10 @@ function methods({allowUpload=true}={}){
     return this.refresh({receipt:'版本冲突已重新核对，清除本地待写状态。服务器暂存原件未物理删除；新证据必须重新明确拍摄与关联。'})
    }catch(err){if(this.evidenceCurrent(s,seq)&&!err.stale)this.setData({busy:false,evidenceError:api.issueText(err)})}
   },
+  openPreview(e){return preview.open(this,e.currentTarget.dataset.id,true)},
+  closePreview(){preview.release(this)},
   clearOriginal(){
+   preview.release(this)
    const path=this._privateFile;this._privateFile=null;this._originalSeq=(this._originalSeq||0)+1
    if(path&&typeof wx!=='undefined')erase(wx,path)
    if(this.data&&(this.data.privateOriginal||this.data.viewBusy))this.setData({privateOriginal:null,viewBusy:false,historicalEvidenceIds:[]})
@@ -183,7 +187,7 @@ function methods({allowUpload=true}={}){
     const last=await api.request(base,{snapshot:s})
     if(!valid()){this.clearOriginal();return}
     if(!last||last.yardId!==o.yardId||last.orderId!==o.id||!metaOK(last.attachment,o,aid)||!metaSame(a,last.attachment))throw Error('原件权限或内容在读取期间改变，未展示。')
-    this.setData({viewBusy:false,privateOriginal:{id:aid,path,bytes:a.bytes,sha256:a.sha256,mimeType:a.mimeType,receivedAt:chinaText(a.receivedAt),capturedAt:a.capturedAt?chinaText(a.capturedAt):'未知',captureSource:a.captureSource,previewText:(historical?'历史原件，不用于当前授权或执行证明。':'')+'未生成独立预览；当前是服务端接收到的原件，不证明实际拍摄位置。'}})
+    this.setData({viewBusy:false,privateOriginal:{id:aid,path,bytes:a.bytes,sha256:a.sha256,mimeType:a.mimeType,receivedAt:chinaText(a.receivedAt),capturedAt:a.capturedAt?chinaText(a.capturedAt):'未知',captureSource:a.captureSource,previewText:(historical?'历史原件，不用于当前授权或执行证明。':'')+'未生成独立预览时仍可核对原件。当前是服务端接收到的原件，不证明实际拍摄位置。'}})
    }catch(err){
     if(!valid()||err.stale)return
     this.clearOriginal();this.setData({viewBusy:false,evidenceError:api.issueText(err)+' 无可核实原件时不显示外部链接或假预览。'})

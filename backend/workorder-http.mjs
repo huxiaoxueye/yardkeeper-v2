@@ -1,3 +1,4 @@
+import {sendPreview} from './private-preview.mjs'
 import {frequencyReview,validWorkCode as idOk} from './frequency.mjs'
 import {issueStatus} from './issue-resolution.mjs'
 import {createHash,randomUUID} from 'node:crypto'
@@ -427,7 +428,7 @@ export async function dispatchWorkOrder(db,_demo,req,res,{context,json,send,fail
  if(!['GET','POST'].includes(method))return false
  const {1:wid,2:sub,3:ref,4:operation}=m??[]
  const post=method==='POST'
- if(!post&&i||!post&&m&&sub&&!((sub==='quotes'&&ref&&!operation)||(sub==='evidence'&&ref&&['original','meta'].includes(operation))||(sub==='evidence-drafts'&&ref&&!operation)))return false
+ if(!post&&i||!post&&m&&sub&&!((sub==='quotes'&&ref&&!operation)||(sub==='evidence'&&ref&&['original','meta','preview'].includes(operation))||(sub==='evidence-drafts'&&ref&&!operation)))return false
  if(post&&!i&&!(m&&((!ref&&sub==='quotes')||(sub==='quotes'&&ref&&Object.hasOwn(quoteMap,operation))||(!ref&&Object.hasOwn(cmdMap,sub))||(sub==='evidence'&&ref==='drafts'&&!operation)||(sub==='evidence-upload'&&ref&&!operation)||(sub==='evidence-finalize'&&ref&&!operation)||(sub==='evidence-abandon'&&ref&&!operation))))return false
  try{
   let c=context(db,req),body=null
@@ -436,6 +437,7 @@ export async function dispatchWorkOrder(db,_demo,req,res,{context,json,send,fail
   let out,status=200
   if(!post&&path==='/api/work-orders')out=svc.list()
   else if(!post&&sub==='evidence'){
+   if(operation==='preview')return sendPreview(res,()=>createService(db,context(db,req),dependencies).original(wid,ref))
    const r=svc.original(wid,ref);if(operation==='meta')out={yardId:ctx.yardId,orderId:wid,attachment:r.metadata};else{res.writeHead(200,r.headers);res.end(r.bytes);return true}
   }else if(!post&&sub==='evidence-drafts')out=svc.evidenceDraftRead(wid,ref)
   else if(!post&&sub==='quotes'){

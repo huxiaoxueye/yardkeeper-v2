@@ -1,3 +1,4 @@
+import {enabled,supported} from './private-preview.mjs'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {deflateSync} from 'node:zlib'
@@ -241,6 +242,30 @@ try{
    assert.ok(releaseHold);app.session.select('yard-b','manager')
   }finally{releaseHold?.();releaseHold=null;await late;await idle()}
   assert.equal(p.data.result,null);assert.equal(p.data.yardName,'');assert.equal(posts.length,n)
+  await pick('demo-manager')
+ })
+ if(supported)await run('PV-UI01','观察预览禁用回退、派生图及原件分开、退出与迟到清理',async()=>{
+  await pick('demo-owner','owner')
+  const p=await inspection(pA),id=p.data.latest.attachmentIds[0],e=data({id}),n=posts.length
+  await call(p,'openPreview',e);assert.ok(p.data.previewError);assert.equal(privateFiles.size,0)
+  await enabled(async()=>{
+   await call(p,'openPreview',e);assert.equal(p.data.previewError,'')
+   const path=p.data.previewImages[0].path
+   assert.equal(privateFiles.get(path)[0],255);assert.notDeepEqual(privateFiles.get(path),bytes)
+   await call(p,'openOriginal',e);assert.equal(privateFiles.has(path),false)
+   assert.deepEqual(privateFiles.get(p.data.privateOriginal.path),bytes)
+   await call(p,'openPreview',e);assert.equal(privateFiles.size,1)
+   await call(p,'onHide');assert.equal(privateFiles.size,0)
+   await call(p,'onShow')
+   releaseHold=null;holdPath='/api/attachments/'+id+'/preview'
+   const late=p.openPreview(e)
+   try{
+    for(let i=0;i<150&&!releaseHold;i++)await new Promise(r=>setTimeout(r,10))
+    assert.ok(releaseHold);app.session.select('yard-a','owner');p.onHide()
+   }finally{releaseHold?.();releaseHold=null;await late;await idle()}
+   assert.equal(privateFiles.size,0);assert.equal(p.data.previewImages.length,0)
+  })
+  assert.equal(posts.length,n)
   await pick('demo-manager')
  })
  await run('IP-UI03','照片退回后保留历史复核，清单提示证据待核且不开放操作',async()=>{
