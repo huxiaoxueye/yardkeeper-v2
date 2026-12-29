@@ -148,13 +148,49 @@ function taskAccess(db,c,r){
  }
  return {...item,allowedActions}
 }
+// Read-only cross-yard projection. Memberships originate from the authenticated server context.
+export function fieldToday(db,identity,memberships){
+ const currentDay=day(now()),fieldTasks=[]
+ for(const y of memberships.filter(x=>x.role==='manager')){
+  const c={i:identity,role:'manager',yard:{id:y.yard_id,name:y.name}}
+  const rows=db.prepare(`SELECT t.*,p.name AS point_name FROM task_occurrences t JOIN points p ON p.yard_id=t.yard_id AND p.id=t.point_id
+  WHERE t.yard_id=? AND (t.assignee_id=? OR t.backup_id=?) AND t.state IN('scheduled','in-progress','review-pending','not-inspected','paused')
+  AND (substr(t.current_slot,1,10)<=? OR t.state IN('review-pending','not-inspected','paused'))`).all(y.yard_id,identity.id,identity.id,currentDay)
+  for(const r of rows){
+   const assignmentRole=r.assignee_id===identity.id?'assignee':'backup'
+   const effective=!!eligibleConfig(db,y.yard_id,r.point_id,r.config_id)&&
+      activeMember(db,y.yard_id,r.assignee_id,'manager')
+   const qualification=effective?'effective':'needs-review'
+   const category=r.state==='paused'?'paused':!effective?'qualification-review':
+     r.state==='review-pending'?'needs-review':r.state==='not-inspected'?'not-inspected':
+     assignmentRole==='backup'?'backup-support':'needs-execution'
+   const allowedActions=effective&&r.state!=='paused'?taskAccess(db,c,r).allowedActions:[]
+   const nextAction=category==='paused'?'计划已暂停，不执行':category==='qualification-review'?'委托、规则或负责人资格需核对，暂不执行':
+     category==='needs-review'?(allowedActions.includes('review')||allowedActions.includes('return')?'核对实际记录，明确复核或退回':'等待有权人员复核') :
+     category==='not-inspected'?'未检查，核对真实原因与复查安排':category==='backup-support'?'替补待协助，尚未接管任务':'前往点位核对现场记录'
+   fieldTasks.push({id:r.id,yard:c.yard,yardId:r.yard_id,pointId:r.point_id,pointName:r.point_name,serviceCode:r.service_code,originSlot:r.origin_slot,slot:r.current_slot,state:r.state,version:r.version,overdue:r.state!=='paused'&&r.current_slot.slice(0,10)<currentDay,assignmentRole,qualification,category,nextAction,allowedActions})
+  }
+ }
+ fieldTasks.sort((a,b)=>Number(b.overdue)-Number(a.overdue)||a.slot.localeCompare(b.slot)||a.yardId.localeCompare(b.yardId)||a.id.localeCompare(b.id))
+ const fieldTaskCounts={needsExecution:0,needsReview:0,notInspected:0,paused:0,qualificationReview:0,backupSupport:0,overdue:0}
+ const keys={'needs-execution':'needsExecution','needs-review':'needsReview','not-inspected':'notInspected',paused:'paused','qualification-review':'qualificationReview','backup-support':'backupSupport'}
+ for(const t of fieldTasks){fieldTaskCounts[keys[t.category]]++;if(t.overdue)fieldTaskCounts.overdue++}
+ return {fieldTasks,fieldTaskCounts}
+}
+function issueOrderLink(db,r,c){
+ if(!c||c.yard.id!==r.yard_id||!['owner','manager'].includes(c.role)||!activeMember(db,r.yard_id,c.i.id,c.role))return {orderId:null,workOrder:null}
+ const order=db.prepare('SELECT id,state,version,responsible_id FROM wo_orders WHERE yard_id=? AND issue_id=? AND point_id=?').get(r.yard_id,r.id,r.point_id)
+ const appointed=db.prepare('SELECT manager_id FROM onboarding_yards WHERE yard_id=?').get(r.yard_id)
+ if(!order||(c.role==='manager'&&c.i.id!==order.responsible_id&&c.i.id!==appointed?.manager_id))return {orderId:null,workOrder:null}
+ return {orderId:order.id,workOrder:{id:order.id,status:order.state,version:order.version}}
+}
 export function lastObservedStatus(db,yard,p,fallback='not-recorded'){
  return db.prepare("SELECT result FROM inspection_observations WHERE yard_id=? AND point_id=? AND status='active' AND observed_at IS NOT NULL ORDER BY observed_at DESC,submitted_at DESC,id LIMIT 1").get(yard,p)?.result??fallback
 }
 // Current authorized private summaries; no inferred normality or completed work.
 export function observationHome(db,c){
  const yard=c.yard.id
- const risks=db.prepare("SELECT i.id,i.point_id,p.name,i.priority,i.status,i.description,i.updated_at FROM issues i JOIN points p ON p.yard_id=i.yard_id AND p.id=i.point_id WHERE i.yard_id=? ORDER BY CASE i.priority WHEN 'urgent' THEN 0 WHEN 'abnormal' THEN 1 ELSE 2 END,i.updated_at DESC LIMIT 20").all(yard).map(r=>({id:r.id,pointId:r.point_id,title:r.name,priority:r.priority,status:r.status,message:r.description,updatedAt:r.updated_at,kind:'issue'}))
+ const risks=db.prepare("SELECT i.id,i.yard_id,i.point_id,p.name,i.priority,i.status,i.description,i.updated_at FROM issues i JOIN points p ON p.yard_id=i.yard_id AND p.id=i.point_id WHERE i.yard_id=? ORDER BY CASE i.priority WHEN 'urgent' THEN 0 WHEN 'abnormal' THEN 1 ELSE 2 END,i.updated_at DESC LIMIT 20").all(yard).map(r=>({id:r.id,pointId:r.point_id,title:r.name,priority:r.priority,status:r.status,message:r.description,updatedAt:r.updated_at,kind:'issue',...issueOrderLink(db,r,c)}))
  const recentResults=db.prepare("SELECT o.*,p.name FROM inspection_observations o JOIN points p ON p.yard_id=o.yard_id AND p.id=o.point_id WHERE o.yard_id=? AND o.status='active' ORDER BY o.submitted_at DESC,o.id LIMIT 20").all(yard).map(r=>({id:r.id,pointId:r.point_id,title:r.name,status:r.result,result:r.result,observedAt:r.observed_at,businessDate:r.business_date,submittedAt:r.submitted_at,attachmentIds:observationView(db,r).attachmentIds,kind:'observation'}))
  const scheduled=db.prepare("SELECT t.*,p.name FROM task_occurrences t JOIN points p ON p.yard_id=t.yard_id AND p.id=t.point_id WHERE t.yard_id=? AND t.state IN('scheduled','in-progress','review-pending','not-inspected') ORDER BY t.current_slot,t.id").all(yard)
  const relevant=scheduled.filter(r=>c.role==='owner'||r.assignee_id===c.i.id||taskAccess(db,c,r).allowedActions.length)
@@ -173,13 +209,13 @@ function observationView(db,r,c=null){
  }
  return {allowedActions,id:r.id,yardId:r.yard_id,pointId:r.point_id,actorId:r.actor_id,role:r.role,source:r.source,result:r.result,serviceCode:r.service_code,configId:r.config_id,problemOption:r.problem_option,note:r.note,reading:r.reading_value,readingUnit:r.reading_unit,observedAt:r.observed_at,businessDate:r.business_date,submittedAt:r.submitted_at,backfillReason:r.backfill_reason,safeReason:r.safe_reason,recheckDate:r.recheck_date,status:r.status,version:r.version,candidates:JSON.parse(r.candidate_ids_json),matching:link?(link.source==='auto'?'auto-linked':'manually-linked'):(r.matching==='auto-linked'?'needs-selection':r.matching),taskId:link?.occurrence_id??null,attachmentIds:attachments}
 }
-function issueView(db,r,c=null){
- return {allowedActions:c?.role==='manager'?['progress']:[],id:r.id,yardId:r.yard_id,pointId:r.point_id,priority:r.priority,status:r.status,description:r.description,assignedId:r.assigned_id,createdAt:r.created_at,updatedAt:r.updated_at,version:r.version,
+function issueView(db,r,c=null,includeOrder=false){
+ return {...(includeOrder?issueOrderLink(db,r,c):{}),allowedActions:c?.role==='manager'?['progress']:[],id:r.id,yardId:r.yard_id,pointId:r.point_id,priority:r.priority,status:r.status,description:r.description,assignedId:r.assigned_id,createdAt:r.created_at,updatedAt:r.updated_at,version:r.version,
  sources:db.prepare('SELECT id,observation_id AS observationId,kind,actor_id AS actorId,at,note FROM issue_sources WHERE yard_id=? AND issue_id=? ORDER BY at,id').all(r.yard_id,r.id),
  progress:db.prepare('SELECT id,actor_id AS actorId,at,text FROM issue_progress WHERE yard_id=? AND issue_id=? ORDER BY at,id').all(r.yard_id,r.id),
  attachmentIds:db.prepare("SELECT DISTINCT attachment_id FROM attachment_links WHERE yard_id=? AND object_type='issue' AND object_id=? ORDER BY attachment_id").all(r.yard_id,r.id).map(x=>x.attachment_id)}
 }
-function issueRows(db,yard,p,c=null){return db.prepare('SELECT * FROM issues WHERE yard_id=? AND (? IS NULL OR point_id=?) ORDER BY updated_at DESC,id').all(yard,p,p).map(r=>issueView(db,r,c))}
+function issueRows(db,yard,p,c=null){return db.prepare('SELECT * FROM issues WHERE yard_id=? AND (? IS NULL OR point_id=?) ORDER BY updated_at DESC,id').all(yard,p,p).map(r=>issueView(db,r,c,true))}
 function observationRows(db,yard,p,c=null){return db.prepare('SELECT * FROM inspection_observations WHERE yard_id=? AND (? IS NULL OR point_id=?) ORDER BY submitted_at DESC,id').all(yard,p,p).map(r=>observationView(db,r,c))}
 function event(db,c,kind,id,reason=null,prev=null,next=null){db.prepare('INSERT INTO observation_events VALUES(?,?,?,?,?,?,?,?,?,?)').run(randomUUID(),c.yard.id,c.i.id,c.role,kind,id,now(),reason,prev,next)}
 function planEvent(db,c,kind,id,reason,before,after){db.prepare('INSERT INTO planning_events VALUES(?,?,?,?,?,?,?,?,?,?)').run(randomUUID(),c.yard.id,c.i.id,c.role,kind,id,now(),reason,JSON.stringify(before),JSON.stringify(after))}
@@ -312,7 +348,7 @@ export async function dispatchObservation(db,demo,req,res,{context,json,send,fai
      out={observation:observationView(db,r,c)}
    }else if(kind==='issues'){
      const r=scoped('issues',yard,id);if(!r)missing()
-     out={issue:issueView(db,r,c)}
+     out={issue:issueView(db,r,c,true)}
    }else{
      const p=url.searchParams.get('pointId')
      if(p)assertPoint(yard,p)

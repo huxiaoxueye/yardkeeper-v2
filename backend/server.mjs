@@ -2,7 +2,7 @@ import {dispatchReports} from './report.mjs'
 import {dispatchWorkOrder,workorderHomeDecisions} from './workorder-http.mjs'
 import {createAttachmentStore,decodeAttachmentBase64,defaultMediaValidators} from './attachments.mjs'
 import {createPillowJpegValidator} from './pillow-jpeg.mjs'
-import {dispatchObservation,observationHome,lastObservedStatus} from './observation.mjs'
+import {dispatchObservation,observationHome,lastObservedStatus,fieldToday} from './observation.mjs'
 import {dispatchPlanning} from './planning.mjs'
 import {dispatchOnboarding,readPublicIntro,serviceAuthorization,serviceScope} from './onboarding.mjs'
 import { createServer } from 'node:http'
@@ -12,7 +12,7 @@ import { pathToFileURL } from 'node:url'
 import { openDb, tx, managerCandidates } from './db.mjs'
 import { createRequest, listRequests, detail, parseCommand, command, today } from './lifecycle.mjs'
 
-const VERSION='0.5.0'
+const VERSION='0.5.1'
 const roles = new Set(['owner','manager'])
 const workDependencies=()=>({serviceAuthorization,serviceScope,createAttachmentStore,decodeAttachmentBase64,validators:process.env.YK_ENABLE_JPEG==='1'?{...defaultMediaValidators,'image/jpeg':createPillowJpegValidator()}:defaultMediaValidators})
 const now=()=>new Date().toISOString()
@@ -175,7 +175,8 @@ async function dispatch(db,demo,req,res) {
   if(path==='/api/today'&&method==='GET') {
     const i=identity(db,req)
     if(req.headers['x-role']!=='manager')fail(403,'FORBIDDEN','请选择管家身份。')
-    return send(res,200,today(db,i,memberships(db,i.id),fail))
+    const ms=memberships(db,i.id)
+    return send(res,200,{...today(db,i,ms,fail),...fieldToday(db,i,ms)})
   }
   if(path==='/api/managers'&&method==='GET') {
     const c=context(db,req)

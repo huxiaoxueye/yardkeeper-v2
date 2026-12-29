@@ -71,7 +71,7 @@ test('真实页面 JS：今日点击后需要明确确认才切换院落',async(
  const p=mount(today,s,o=>{
   if(o.url.endsWith('/api/me'))return success(o,{yards:fixture.yards})
   assert.ok(o.url.endsWith('/api/today'));assert.equal(o.header['X-Yard-Id'],undefined)
-  return success(o,{items:[{...request,yardId:'y2',category:'needs-reply',yard:{id:'y2',name:'乙院'},overdue:true,nextAction:'回复业主请求'}]})
+  return success(o,{items:[{...request,yardId:'y2',category:'needs-reply',yard:{id:'y2',name:'乙院'},overdue:true,nextAction:'回复业主请求'}],fieldTasks:[],fieldTaskCounts:{needsExecution:0,needsReview:0,notInspected:0,paused:0,qualificationReview:0,backupSupport:0,overdue:0}})
  })
  await p.load()
  assert.equal(p.data.groups.find(g=>g.key==='needs-reply').items.length,1);assert.equal(p.data.overdue,1)
@@ -182,4 +182,18 @@ test('回执院号不一致即不显示成功，保留提交编号等待核对',
  assert.equal(p.data.receipt,'');assert.equal(p.data.pending,true)
  await p.submit()
  assert.deepEqual(posts[0],posts[1]);assert.equal(p.data.receipt,'')
+})
+
+test('现场任务与请求分开，明确切换院，暂停和委托待核对为非执行入口',async()=>{
+ const s=setupSession(),base={yardId:'y2',yard:{id:'y2',name:'乙院'},pointId:'p2',pointName:'点位乙',serviceCode:'inspect',originSlot:'2026-11-01T09:00',slot:'2026-11-01T09:00',state:'scheduled',version:1,overdue:true,assignmentRole:'assignee',qualification:'effective',category:'needs-execution',nextAction:'核实点位',allowedActions:[]}
+ const rows=[{...base,id:'f1'},{...base,id:'f2',state:'paused',overdue:false,category:'paused',qualification:'needs-review'},{...base,id:'f3',qualification:'needs-review',category:'qualification-review'}]
+ const counts={needsExecution:1,needsReview:0,notInspected:0,paused:1,qualificationReview:1,backupSupport:0,overdue:2}
+ const p=mount(today,s,o=>o.url.endsWith('/api/me')?success(o,{yards:fixture.yards}):success(o,{items:[],fieldTasks:rows,fieldTaskCounts:counts}))
+ await p.load();assert.equal(p.data.groups.flatMap(x=>x.items).length,0);assert.equal(p.data.fieldOverdue,2)
+ p.chooseField({currentTarget:{dataset:{id:'f2',yard:'y2'}}});assert.equal(s.snapshot().context.yardId,'y1');p.open();assert.match(wx.navigation,/pages\/plans\/index\?yardId=y2/)
+ await p.load();p.chooseField({currentTarget:{dataset:{id:'f1',yard:'y2'}}});p.open();assert.match(wx.navigation,/pages\/inspection\/index\?yardId=y2&pointId=p2&source=manual&taskId=f1/)
+ const {fieldGroups}=require('../utils/field-today')
+ assert.throws(()=>fieldGroups({fieldTasks:[{...base,id:'f1',yardId:'outside'}],fieldTaskCounts:counts},fixture.yards))
+ assert.throws(()=>fieldGroups({fieldTasks:[{...base,id:'f1',qualification:'needs-review'}],fieldTaskCounts:counts},fixture.yards))
+ assert.throws(()=>fieldGroups({fieldTasks:rows,fieldTaskCounts:{...counts,overdue:0}},fixture.yards))
 })

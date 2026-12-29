@@ -129,6 +129,14 @@ test('H04 actual HTTP attachment draft-upload-finalize, evidence stage and same 
  ok(await s.command(w.id,'settle',{reconciliationId:r.reconciliationId},x.owner,'owner'))
  d=await s.detail(w.id);assert.equal(d.order.authorization.releasedMinor,2000);assert.equal(d.order.finance,'settled')
  ok(await s.command(w.id,'close',{}));assert.equal((await s.detail(w.id)).order.state,'closed')
+ const linked=ok(await s.get('/api/issues/'+w.issueId,x.owner,'owner')).issue
+ assert.equal(linked.status,'open');assert.equal(linked.orderId,w.id);assert.equal(linked.workOrder.status,'closed')
+ const risk=ok(await s.get('/api/home',x.owner,'owner')).risks.find(r=>r.id===w.issueId);assert.equal(risk.orderId,w.id);assert.equal(risk.status,'open')
+ x.db.prepare("INSERT INTO memberships(identity_id,yard_id,role) VALUES('demo-dual',?,'manager')").run(s.y)
+ const restricted=ok(await s.get('/api/issues/'+w.issueId,x.dual,'manager')).issue
+ assert.equal(restricted.orderId,null);assert.equal(restricted.workOrder,null)
+ assert.equal((await x.http('/api/issues/'+w.issueId,x.other,'yard-b','owner')).s,404)
+
  assert.equal(checkAttachmentIntegrity(x.db).ok,true)
 })
 test('H05 no photo source prevents start, non-source work photo cannot be used as proof, revoked session denies read',async t=>{

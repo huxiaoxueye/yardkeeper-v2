@@ -1,4 +1,4 @@
-# 院管家 V2 v0.5.0 API（本地演示；非微信联调）
+# 院管家 V2 v0.5.1 API（本地演示；非微信联调）
 
 - Node.js 24+，SQLite 单实例；演示数据库与非演示数据库严格分离。
 - 所有响应为 JSON，成功返回对应对象，失败 `{error:{code,message}}`；`Cache-Control: no-store`。
@@ -234,3 +234,8 @@ Node24：
 ## 版本边界
 
 真实微信身份绑定、真实小程序码、会话卡片、订阅及消息模板、正式域名仍未配置。站内待办为真实本地请求状态而非送达微信通知。当前接手现状仍仅文字结构化记录，真实签认、钥匙/门禁实物交接、交接项照片关联和现场验收后续；已支持本地配置、未来计划、现场观察与问题记录、私图、明确实际观察复核，并支持独立工单、报价、授权、证据、质量与双方核账；并支持私有月报发布、脱敏导出与独立备份恢复工具；仍不支持正式问题单自动结案及在线付款。授权状态用于后续业务检查，不可代替次数、有效期、额度、额外收费审批和派工事务。公开访客状态只验证源站不缓存，微信实机、缓存与分享卡需真实平台验证。所有演示都使用合成身份/合成院落，不代替业务责任人签认，也不部署到公网。
+
+## v0.5.1 管家跨院现场待办与问题回查（只读）
+- GET /api/today 原有请求 items/counts 原样保留。fieldTasks 为有效管家本人 assignee 或 backup 的真实任务发生项，包含 id、yardId、yard:{id,name}、pointId、pointName、serviceCode、originSlot、slot、state、version、assignmentRole、qualification、category、nextAction、overdue、allowedActions。中国业务日当天和此前未结项，以及未来的暂停、未检及待复核状态保留；未来正常排程不计入今日。无需 X-Yard-Id。
+- fieldTaskCounts 分开统计 needsExecution、needsReview、notInspected、paused、qualificationReview、backupSupport、overdue；暂停不计执行或逾期。委托失效、配置无效或主要负责人失效时须核对；替补不因展示而自动接管。历史任务不删除，不新增执行/审批权限。
+- 当前院问题详情及首页风险里的 orderId 和 workOrder:{id,status,version} 只有拥有该工单现行读取资格才有值，否则均为 null；工单状态和问题状态各自独立，关单不关闭问题。无数据库结构变动，仍 schema 7。

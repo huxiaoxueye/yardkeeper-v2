@@ -1,5 +1,6 @@
 const api=require('../../utils/api')
 const H=require('../../utils/inspection')
+const {orderState}=require('../../utils/v04-workorder')
 const {cameraPhoto,readCandidate}=require('../../utils/photo-transfer')
 const {materializeOriginal,erase,purge}=require('../../utils/private-original')
 const initial=()=>({yardName:'',sourceText:'',point:null,configs:[],configPicker:[],candidates:[],issues:[],latest:null,history:[],historyError:'',tasks:[],linkChoices:[],privateOriginal:null,canObserve:false,manualConfirmed:false,replayOnly:false,loading:true,blocked:false,mismatch:false,mode:'observe',issue:null,form:H.defaultForm(),activeConfig:null,photoRows:[],resultOptions:H.RESULT_OPTIONS,busy:false,pending:false,error:'',receipt:null,aux:null,auxPending:false,auxReason:'',auxTaskId:''})
@@ -33,9 +34,11 @@ Page({
    if(!this.active(s,seq))return
    let mode=this.mode||'observe',issueId=this.issueId||'',issue=d.issues.find(i=>i.id===issueId&&H.list(i.allowedActions).includes('progress'))
    if(mode==='progress'&&!issue){mode='observe';issueId=''}
+   const selectedTask=this.query&&this.query.taskId
+   if(H.opaque(selectedTask)&&d.tasks.some(v=>v.id===selectedTask))d.tasks=[...d.tasks].sort((a,b)=>(b.id===selectedTask)-(a.id===selectedTask))
    this.setData({point:{...d.point,statusText:H.resultText(d.point.status)},history:d.history.map(v=>this.observationView(v)),configs:d.configs,configPicker:[{label:'临时报事 / 不指定服务'},...d.configs.map(x=>({label:x.serviceCode}))],candidates:d.candidates,latest:d.latest?this.observationView(d.latest):null,
     tasks:d.tasks.map(t=>({...t,canReview:H.list(t.allowedActions).includes('review'),canReturn:H.list(t.allowedActions).includes('return'),stateText:({'scheduled':'已安排','in-progress':'进行中','review-pending':'待复核','reviewed':'已复核','not-inspected':'未检查','paused':'已暂停'})[t.state]||'状态待核对'})),linkChoices:d.latest?d.tasks.filter(t=>H.list(d.latest.candidates).includes(t.id)&&['scheduled','in-progress'].includes(t.state)):[],
-    issues:d.issues.map(i=>({...i,statusText:H.issueText(i.status||i.state),canProgress:H.list(i.allowedActions).includes('progress'),pending:!!(this.session.getDraft(this.contextKey('progress',i.id))||{}).command})),
+    issues:d.issues.map(i=>({...i,orderLink:H.opaque(i.orderId)&&i.workOrder?.id===i.orderId&&version(i.workOrder)&&orderState(i.workOrder.status)!=='状态待核对'?{id:i.orderId,statusText:orderState(i.workOrder.status),version:i.workOrder.version}:null,statusText:H.issueText(i.status||i.state),canProgress:H.list(i.allowedActions).includes('progress'),pending:!!(this.session.getDraft(this.contextKey('progress',i.id))||{}).command})),
     canObserve:d.canObserve&&e.role==='manager',manualConfirmed:e.source==='scan'||!!this.manualConfirmed,loading:false})
    this.restore(mode,issueId)
    if(this.session.getDraft(this.auxKey()))this.restoreAux()
@@ -299,6 +302,12 @@ Page({
   }catch(err){if(this.active(s,seq)&&!err.stale){if([400,422].includes(err.status)||(err.status===409&&['STATE_CONFLICT','VERSION_CONFLICT'].includes(err.code))){this.session.clearDraft(key);this.setData({busy:false,auxPending:false,error:api.issueText(err)+' 请刷新版本后重新明确操作。'})}else this.setData({busy:false,error:api.issueText(err)+' 原提交编号保留，请核对后重试。'})}}
  },
  home(){api.home()},
+ openLinkedOrder(e){
+  if(!this.active()||this.data.blocked||this.data.loading||this.data.busy||this.data.pending||this.data.auxPending)return
+  const row=this.data.issues.find(x=>x.id===eventId(e,'id')&&x.orderLink&&x.orderLink.id===eventId(e,'order'))
+  if(!row||!this.details.issues.some(x=>x.id===row.id&&x.orderId===row.orderLink.id&&x.workOrder?.id===row.orderLink.id&&H.objectInPoint(x,this.expected)))return
+  api.navigate('/pages/workorder-detail/index?yardId='+encodeURIComponent(this.expected.yardId)+'&id='+encodeURIComponent(row.orderLink.id))
+ },
  async openWorkOrder(e){
   if(!this.active()||this.expected.role!=='manager'||this.data.blocked||this.data.loading||this.data.busy||this.data.pending||this.data.auxPending)return
   const issue=this.details&&this.details.issues.find(x=>x.id===eventId(e,'id')&&H.objectInPoint(x,this.expected))

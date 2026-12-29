@@ -1,14 +1,15 @@
 <view class="screen">
   <view class="eyebrow">管家身份 · 全部负责院落</view>
   <view class="headline">今日工作</view>
-  <view class="muted">这里仅展示服务端确认属于您的请求。逾期仍保留，不因日期变化隐藏。</view>
+  <view class="muted">业主沟通安排与现场任务分别统计。逾期仍保留，不因日期变化隐藏；计划不代表已执行。</view>
   <view wx:if="{{loading}}" class="info">正在核对所有授权院落…</view>
   <view wx:if="{{error}}" class="error">{{error}}<button class="simple" bindtap="load">重试</button></view>
   <view wx:if="{{!loading&&!error}}" class="card {{overdue?'warning':'tinted'}}"><view class="title">逾期待回复 {{overdue}} 项</view><view class="sub">站内待办为准，微信订阅通知尚未配置。</view></view>
   <view wx:if="{{confirm}}" class="card warning">
-    <view class="title">进入 {{confirm.yardName}}</view><view class="muted">请确认以该院管家身份查看请求。系统不会自动操作或改变请求。</view>
+    <view class="title">进入 {{confirm.yardName}}</view><view class="muted">请确认以该院管家身份查看{{confirm.kind==='field'?'现场任务':'请求'}}。系统不会自动操作、接管或提交。</view>
     <button class="primary" bindtap="open">确认进入本院 · 管家</button><button class="simple" bindtap="cancel">取消</button>
   </view>
+  <view wx:if="{{!loading&&!error}}" class="title">业主请求与沟通安排</view>
   <view wx:for="{{groups}}" wx:key="key" class="card">
     <view class="title">{{item.title}} · {{item.items.length}}</view>
     <view wx:if="{{!item.items.length}}" class="sub">暂无此类请求。</view>
@@ -20,6 +21,19 @@
       <view wx:if="{{job.scheduledDate}}" class="sub">已安排日期：{{job.scheduledDate}}</view>
       <view class="wrap">下一步：{{job.nextText}}</view>
       <button class="secondary" data-id="{{job.id}}" data-yard="{{job.yardId}}" bindtap="choose">查看请求</button>
+    </view>
+  </view>
+  <view wx:if="{{!loading&&!error}}" class="card tinted"><view class="title">现场任务 · 逾期 {{fieldOverdue}} 项</view><view class="sub">按当前负责范围列出。暂停、待资格核对、替补不代表已执行或有执行授权。</view></view>
+  <view wx:for="{{fieldGroups}}" wx:key="key" class="card">
+    <view class="title">{{item.title}} · {{item.items.length}}</view>
+    <view wx:if="{{!item.items.length}}" class="sub">暂无此类任务。</view>
+    <view wx:for="{{item.items}}" wx:for-item="job" wx:key="id" class="item">
+      <view class="label">{{job.yardName}}</view><view class="title">{{job.pointName}} · {{job.serviceCode}}</view>
+      <view class="sub">{{job.slot}} · {{job.statusText}} · {{job.overdue?'已逾期':'未标注逾期'}}</view>
+      <view wx:if="{{job.originSlot!==job.slot}}" class="sub">原安排：{{job.originSlot}}</view>
+      <view class="sub">{{job.readOnly?'仅查看／核对，不表示可执行':'打开后仍须明确点位并核对实际权限'}}</view>
+      <view class="wrap">{{job.nextText}}</view>
+      <button class="secondary" data-id="{{job.id}}" data-yard="{{job.yardId}}" bindtap="chooseField">{{job.readOnly?'查看本院计划及资格':'查看点位与任务'}}</button>
     </view>
   </view>
   <button bindtap="home" class="simple">返回院落工作台</button>

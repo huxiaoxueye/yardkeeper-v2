@@ -86,3 +86,11 @@ test('实际 Page JS：补进展独立路径及服务器草稿，即使无图也
  p.onLoad(query);await p.onShow();p.changeMode(evt({mode:'progress',id:'i1'}));p.edit(evt({field:'progressText'},'已清除部分落叶'));await p.submit()
  assert.equal(posts.length,2);assert.equal(posts[0].body.scanCode,code);assert.equal(posts[1].url.split('/').at(-1),'progress');assert.equal(posts[1].body.draftId,'d1');assert.equal(posts[1].body.expectedVersion,1);assert.equal(p.data.receipt.kind,'progress');assert.equal(p.data.receipt.id,'i1')
 })
+test('问题与已关闭工单保持独立状态，业主只可查看经服务端授权的确切关联工单',async()=>{
+ const s=context('owner'),nav=[],linked={...issue,orderId:'w1',workOrder:{id:'w1',status:'closed',version:3}},other={...issue,id:'i2',orderId:'w2',workOrder:null}
+ const p=mount(s,o=>good(o,o.url.includes('/api/observations?')?{yardId:'y1',observations:[]}:{...noIssue,issues:[linked,other],canObserve:false}),{navigateTo(o){nav.push(o.url)}})
+ p.onLoad(query);await p.onShow()
+ assert.match(p.data.issues[0].statusText,/待核实/);assert.match(p.data.issues[0].orderLink.statusText,/已关闭/);assert.equal(p.data.issues[1].orderLink,null)
+ p.openLinkedOrder(evt({id:'i1',order:'w2'}));p.openLinkedOrder(evt({id:'i2',order:'w2'}));assert.equal(nav.length,0)
+ p.openLinkedOrder(evt({id:'i1',order:'w1'}));assert.deepEqual(nav,['/pages/workorder-detail/index?yardId=y1&id=w1'])
+})
