@@ -1,0 +1,49 @@
+<view class="screen">
+ <view class="eyebrow">{{yardName}} · 工单报价</view><view class="headline">费用授权</view>
+ <view class="card warning">浏览、已读、询问或聊天均不是授权。新版本报价填写的是新总上限（不是额外叠加金额）。系统不发起微信扣款；已授权范围、开始、质量和核账分别记录。</view>
+ <view wx:if="{{loading}}" class="info">核对当前工单及报价版本…</view><view wx:if="{{error}}" class="error">{{error}}</view><view wx:if="{{receipt}}" class="card tinted">{{receipt}}</view>
+ <block wx:if="{{!loading&&!blocked&&order}}"><view wx:if="{{evidencePending}}" class="card warning">工单有一张证据尚待关联核对，请先返回工单处理该草稿，禁止此页更改版本。</view>
+  <view class="card"><view class="title">来源 {{order.originNumber}}</view><view>现有批准上限：{{order.limitText}} 元</view><view>实际已登记：{{order.actualText}} 元 · 未获授权实支：{{order.unapprovedText}} 元</view><view class="sub">{{order.stateText}}</view><view wx:for="{{sourceEvidence}}" wx:key="*this" class="item">原问题证据引用：{{item}}</view><view wx:for="{{evidenceOptions}}" wx:key="id" class="item">{{item.label}} · {{item.kindText}}<button class="secondary" data-id="{{item.id}}" bindtap="openOriginal" disabled="{{busy||viewBusy}}">授权原件查看</button></view><view wx:for="{{historicalEvidenceIds}}" wx:key="*this" class="item">历史原件 · 不作当前证明<button class="secondary" data-id="{{item}}" bindtap="openOriginal" disabled="{{busy||viewBusy}}">核权查看历史原件</button></view><view wx:if="{{evidenceError}}" class="error">{{evidenceError}}</view><view wx:if="{{privateOriginal}}" class="card tinted"><view class="sub">{{privateOriginal.previewText}}</view><image src="{{privateOriginal.path}}" mode="widthFix" style="width:100%"/><view class="sub">接收时间 {{privateOriginal.receivedAt}} · 拍摄 {{privateOriginal.capturedAt}}</view><button class="simple" bindtap="clearOriginal">关闭原件并清除临时文件</button></view><view class="sub">实际微信真机相机、照片显示与现场内容仍需验证；编号不代替照片或现场证明。</view></view>
+  <view wx:if="{{canCreate}}" class="card">
+   <view class="title">编制本版完整报价</view><view class="sub">原工作范围不可静默删除。新增工作须在新总上限获批后才能执行。</view>
+   <view wx:for="{{scopeRows}}" wx:key="code" class="item">{{item.description}}<view class="sub">{{item.required?'原范围':'新增范围'}}</view><button wx:if="{{!item.required}}" class="simple" data-code="{{item.code}}" bindtap="removeScope" disabled="{{pending||busy||evidencePending||viewBusy}}">移除新增范围</button></view>
+   <view class="field"><view class="label">新增工作范围（选填）</view><textarea value="{{newScope}}" data-field="newScope" bindinput="change" maxlength="250" disabled="{{pending||busy||evidencePending||viewBusy}}"/><button class="secondary" bindtap="addScope" disabled="{{pending||busy||evidencePending||viewBusy}}">增加范围</button></view>
+   <view class="field"><view class="label">报价费用类别</view><button wx:for="{{categories}}" wx:key="id" data-id="{{item.id}}" bindtap="chooseCategory" class="{{lineCategory===item.id?'primary':'secondary'}}" disabled="{{pending||busy||evidencePending||viewBusy}}">{{item.label}}</button></view>
+   <view class="field"><view class="label">本项内容</view><input value="{{lineDescription}}" data-field="lineDescription" bindinput="change" maxlength="200" disabled="{{pending||busy||evidencePending||viewBusy}}"/></view>
+   <view class="field"><view class="label">金额（元，最多两位小数）</view><input type="digit" value="{{lineYuan}}" data-field="lineYuan" bindinput="change" maxlength="13" disabled="{{pending||busy||evidencePending||viewBusy}}"/></view>
+   <button class="secondary" bindtap="addLine" disabled="{{pending||busy||evidencePending||viewBusy}}">加入费用明细</button>
+   <view wx:for="{{lines}}" wx:key="key" class="item">{{item.categoryText}} · {{item.description}} · {{item.amountText}} 元<button class="simple" data-key="{{item.key}}" bindtap="removeLine" disabled="{{pending||busy||evidencePending||viewBusy}}">移除</button></view>
+   <view class="card tinted"><view class="title">本版新总上限：{{totalText}} 元</view><view>与原批准总上限差额：{{differenceText}} 元</view></view>
+   <view class="field"><view class="label">报价需在何日前决定（北京时间）</view><picker mode="date" value="{{expiresDate}}" bindchange="expDate" disabled="{{pending||busy||evidencePending||viewBusy}}"><view class="card">{{expiresDate||'选择截止日期'}}</view></picker><picker mode="time" value="{{expiresTime}}" bindchange="expTime" disabled="{{pending||busy||evidencePending||viewBusy}}"><view class="card">{{expiresTime||'选择截止时刻'}}</view></picker></view>
+   <view class="field"><view class="label">需处理原因及改价说明</view><textarea value="{{reason}}" data-field="reason" bindinput="change" maxlength="500" disabled="{{pending||busy||evidencePending||viewBusy}}"/></view>
+   <checkbox-group bindchange="confirmDraft"><label><checkbox value="yes" checked="{{draftConfirmed}}" disabled="{{pending||busy||evidencePending||viewBusy}}"/>确认完整范围与新总上限，本次仅保存草稿。</label></checkbox-group>
+   <button class="primary" bindtap="draft" disabled="{{!draftConfirmed||busy||pending||evidencePending||viewBusy}}">保存报价草稿</button>
+  </view>
+  <view wx:for="{{quotes}}" wx:for-item="q" wx:key="id" class="card">
+   <view class="row"><view class="title">报价第 {{q.revision}} 版</view><view class="pill">{{q.stateText}}</view></view><view>原因：{{q.reason}}</view><view class="sub">截止：{{q.expiresText}}</view>
+   <view wx:for="{{q.scope}}" wx:key="code" class="item">{{item.description}}</view>
+   <view wx:for="{{q.lines}}" wx:key="key" class="item">{{item.categoryText}} · {{item.description}} · {{item.amountText}} 元</view>
+   <view class="card tinted"><view>此前批准上限：{{q.oldText}} 元</view><view class="title">本版总上限：{{q.moneyText}} 元</view><view>变化：{{q.changeText}} 元</view></view>
+   <view wx:for="{{q.questions}}" wx:key="id" class="item"><view>询问：{{item.question}}</view><view class="sub">{{item.answer||'尚未回复'}}</view></view>
+   <button wx:if="{{q.canSubmit}}" class="primary" data-id="{{q.id}}" data-action="submit" bindtap="choose" disabled="{{pending||busy||evidencePending||viewBusy}}">准备提交本版给业主</button>
+   <button wx:if="{{q.canDecide}}" class="primary" data-id="{{q.id}}" data-action="approved" bindtap="choose" disabled="{{pending||busy||evidencePending||viewBusy}}">核对并准备同意</button>
+   <button wx:if="{{q.canDecide}}" class="secondary" data-id="{{q.id}}" data-action="rejected" bindtap="choose" disabled="{{pending||busy||evidencePending||viewBusy}}">准备暂不处理</button>
+   <button wx:if="{{q.canAsk}}" class="secondary" data-id="{{q.id}}" data-action="ask" bindtap="choose" disabled="{{pending||busy||evidencePending||viewBusy}}">询问管家</button>
+   <button wx:if="{{q.canReply}}" class="secondary" data-id="{{q.id}}" data-action="reply" bindtap="choose" disabled="{{pending||busy||evidencePending||viewBusy}}">回复本版询问</button>
+   <button wx:if="{{q.canExpire}}" class="secondary" data-id="{{q.id}}" data-action="expire" bindtap="choose" disabled="{{pending||busy||evidencePending||viewBusy}}">登记本版已超期</button><button wx:if="{{q.canWithdraw}}" class="simple" data-id="{{q.id}}" data-action="withdraw" bindtap="choose" disabled="{{pending||busy||evidencePending||viewBusy}}">撤回本版</button>
+  </view>
+  <view wx:if="{{selectedQuote}}" class="card warning">
+   <view class="title">请再次核对报价第 {{selectedQuote.revision}} 版</view><view>总上限 {{selectedQuote.moneyText}} 元，截止 {{selectedQuote.expiresText}}</view><view wx:for="{{selectedQuote.scope}}" wx:key="code" class="item">{{item.description}}</view>
+   <view wx:if="{{decision==='approved'}}">本操作仅授权这一版所列工作、最高 {{selectedQuote.moneyText}} 元，不包含其他工作，不在线扣款。</view>
+   <view wx:if="{{decision==='rejected'}}">拒绝本版不认可新范围和新总额；历史授权原样保留。</view>
+   <view wx:if="{{decision==='submit'}}">提交给指定业主等待决定，不取得费用授权。</view>
+   <block wx:if="{{decision==='reply'}}"><view wx:for="{{selectedQuote.questions}}" wx:key="id"><button wx:if="{{!item.answer}}" class="{{questionId===item.id?'primary':'secondary'}}" data-id="{{item.id}}" bindtap="chooseQuestion">{{item.question}}</button></view></block>
+   <textarea wx:if="{{decision==='ask'||decision==='reply'}}" value="{{question}}" bindinput="question" maxlength="500" disabled="{{pending||busy||evidencePending||viewBusy}}" placeholder="具体问题或答复；不代表批准"/>
+   <textarea wx:if="{{decision==='rejected'||decision==='withdraw'||decision==='expire'}}" value="{{decisionReason}}" bindinput="decisionReason" maxlength="500" disabled="{{pending||busy||evidencePending||viewBusy}}" placeholder="说明原因"/>
+   <checkbox-group bindchange="confirmDecision"><label><checkbox value="yes" checked="{{decisionConfirmed}}" disabled="{{pending||busy||evidencePending||viewBusy}}"/>我已核对院落、报价版本及本次决定。</label></checkbox-group>
+   <button class="primary" bindtap="submitDecision" disabled="{{!decisionConfirmed||pending||busy||evidencePending||viewBusy}}">{{decision==='approved'?'明确同意本版及上限':decision==='rejected'?'明确拒绝本版':decision==='submit'?'明确提交本版':decision==='ask'?'发送询问':decision==='reply'?'确认回复':decision==='expire'?'确认已超期':'确认撤回'}}</button><button class="simple" bindtap="cancelDecision" disabled="{{pending||busy||evidencePending||viewBusy}}">取消</button>
+  </view>
+ </block>
+ <view wx:if="{{pending}}" class="info">待核：{{pendingSummary}}</view><button wx:if="{{pending&&!conflict&&!blocked}}" class="secondary" bindtap="retry" disabled="{{busy}}">按原编号重试</button><button wx:if="{{conflict&&!blocked}}" class="secondary" bindtap="reviewConflict">刷新后重新核对（不自动提交）</button>
+ <button class="simple" bindtap="refresh" disabled="{{busy}}">刷新报价版本</button><button class="simple" bindtap="detail">返回工单详情</button><button class="simple" bindtap="list">返回工单列表</button>
+</view>

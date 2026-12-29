@@ -15,10 +15,13 @@ function purge(wxObj){
  try{return new Promise(resolve=>wxObj.getFileSystemManager().readdir({dirPath:root,success(r){Promise.all((r.files||[]).filter(n=>typeof n==='string'&&n.startsWith(PREFIX)).map(n=>erase(wxObj,root+'/'+n))).then(resolve)},fail(){resolve()}}))}
  catch(_){return Promise.resolve()}
 }
-function getBuffer(wxObj,base,headers,id){
+function getBuffer(wxObj,base,headers,id,workOrderId){
  if(!base||typeof id!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(id))return Promise.reject(Error('原件地址未配置。'))
+ const isWork=workOrderId!==undefined
+ if(isWork&&(typeof workOrderId!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(workOrderId)))return Promise.reject(Error('工单原件地址无效。'))
+ const route=isWork?'/api/work-orders/'+encodeURIComponent(workOrderId)+'/evidence/'+encodeURIComponent(id)+'/original':'/api/attachments/'+encodeURIComponent(id)+'/original'
  return new Promise((resolve,reject)=>{
-  wxObj.request({url:base+'/api/attachments/'+encodeURIComponent(id)+'/original',method:'GET',header:headers,responseType:'arraybuffer',timeout:15000,
+  wxObj.request({url:base+route,method:'GET',header:headers,responseType:'arraybuffer',timeout:15000,
    success(r){
     if(r.statusCode!==200||!(r.data instanceof ArrayBuffer)){reject(Error('未能读取当前授权照片原件。'));return}
     const h={};for(const [k,v] of Object.entries(r.header||{}))h[k.toLowerCase()]=String(v).toLowerCase()
@@ -28,10 +31,10 @@ function getBuffer(wxObj,base,headers,id){
   })
  })
 }
-async function materializeOriginal(wxObj,base,headers,metadata,requestId,stillAuthorized){
+async function materializeOriginal(wxObj,base,headers,metadata,requestId,stillAuthorized,workOrderId){
  const a=metadata
  if(!a||!Number.isSafeInteger(a.bytes)||a.bytes<1||a.bytes>MAX_BYTES||!['image/png','image/jpeg'].includes(a.mimeType)||!/^[a-f0-9]{64}$/.test(a.sha256))throw Error('原件元数据无效。')
- const r=await getBuffer(wxObj,base,headers,a.id)
+ const r=await getBuffer(wxObj,base,headers,a.id,workOrderId)
  if(!stillAuthorized())throw Object.assign(Error('权限或院落变化，停止查看原件'),{stale:true})
  const bytes=new Uint8Array(r.data)
  if(bytes.length!==a.bytes||sniff(bytes)!==a.mimeType||r.contentType.split(';')[0]!==a.mimeType||hashBytes(bytes)!==a.sha256)throw Error('原件字节、类型或 SHA256 与服务端元数据不一致。')

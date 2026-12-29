@@ -1,0 +1,60 @@
+<view class="screen">
+ <view class="eyebrow">{{yardName}} · 工单详情</view><view class="headline">问题处理与验收</view>
+ <view wx:if="{{loading}}" class="info">正在核对本院工单、权限和实际凭据…</view><view wx:if="{{error}}" class="error">{{error}}</view><view wx:if="{{receipt}}" class="card tinted">{{receipt}}</view>
+ <block wx:if="{{!loading&&!blocked&&order}}">
+  <view class="card"><view class="title">来源 {{order.originNumber}}</view><view class="sub">工单 {{order.id}} · 第 {{order.version}} 版</view><view wx:if="{{issue}}">{{issue.title||issue.summary}}<view class="sub">{{issue.pointName}}</view><view wx:for="{{issue.evidenceRefs}}" wx:key="*this" class="item">原问题证据引用：{{item}}</view></view>
+   <view class="item">处理状态：{{order.stateText}}</view><view wx:for="{{order.scope}}" wx:key="code" class="item">{{item.description}}</view>
+   <view wx:if="{{order.state==='progress-paused'}}" class="card warning">当前处于暂停核对；新增工作不得擅自执行。</view>
+  </view>
+  <view class="card"><view class="title">费用授权与实际支出</view><view>批准上限：{{order.limitText}} 元</view><view>已登记实际费用：{{order.actualText}} 元</view><view>未授权或超范围实支：{{order.unapprovedText}} 元</view><view>尚占用额度：{{order.reservedText}} 元</view><view>已授权实支占用：{{order.consumedText}} 元；已释放：{{order.releasedText}} 元</view><view wx:if="{{order.unapprovedMinor>0}}" class="card warning">实际费用含未批准记录，必须另行核对；不能自动将超额变成已授权。</view>
+   <button wx:if="{{canQuotes}}" class="primary" bindtap="quotes" disabled="{{evidencePending||viewBusy||busy}}">核对报价版本与授权</button>
+   <view wx:for="{{expenses}}" wx:key="expenseKey" class="item">{{item.categoryText}} · {{item.amountText}} 元<view class="sub">{{item.timeText}} · {{item.authorized===true?'已在授权范围内':item.authorized===false?'未授权，待核对':'授权状态待核对'}}</view><view class="sub">凭据引用：{{item.evidenceRef}}</view></view>
+  </view>
+  <view class="card"><view class="title">处理过程与证据</view><view class="sub">只显示服务端核准的本工单证据。未生成独立预览；授权后重新读取并核验接收到的原件，不证明实地留痕。</view>
+  <view wx:for="{{evidenceOptions}}" wx:key="id" class="item"><view>{{item.label}} · {{item.kindText}}</view><view class="sub">{{item.id}}</view><button class="secondary" data-id="{{item.id}}" bindtap="openOriginal" disabled="{{busy||viewBusy}}">核对并查看私有原件</button></view>
+  <view wx:if="{{!evidenceOptions.length}}" class="sub">暂无可核实证据。</view>
+  <view wx:for="{{historicalEvidenceIds}}" wx:key="*this" class="item">历史原件 · 不作当前证明<button class="secondary" data-id="{{item}}" bindtap="openOriginal" disabled="{{busy||viewBusy}}">核权查看历史原件</button></view><view wx:if="{{evidenceError}}" class="error">{{evidenceError}}</view>
+  <view wx:if="{{privateOriginal}}" class="card tinted"><view class="title">已核对原件</view><view class="sub">{{privateOriginal.previewText}}</view><image src="{{privateOriginal.path}}" mode="widthFix" style="width:100%"/><view class="sub">接收时间 {{privateOriginal.receivedAt}}；拍摄时间 {{privateOriginal.capturedAt}}；{{privateOriginal.bytes}} 字节</view><button class="simple" bindtap="clearOriginal">关闭原件并清除本地临时文件</button></view>
+  <block wx:if="{{role==='manager'}}">
+   <view wx:if="{{evidenceDraftView}}" class="card warning"><view class="title">当前单张证据：{{evidenceDraftView.kindText}} · {{evidenceDraftView.title}}</view><view>{{evidenceDraftView.statusText}}</view><view wx:if="{{evidenceDraftView.attachmentId}}" class="sub">已接收原件编号 {{evidenceDraftView.attachmentId}}；确认关联前不能用作工单凭据。</view><button wx:if="{{evidenceDraftView.canRetry}}" class="secondary" bindtap="retryEvidence" disabled="{{busy||pending||viewBusy}}">按原编号核对或重试</button><button wx:if="{{evidenceDraftView.canFinalize}}" class="primary" bindtap="finalizeEvidence" disabled="{{busy||pending||viewBusy}}">明确关联此原件到本工单及证据用途</button><button wx:if="{{evidenceDraftView.canReview}}" class="secondary" bindtap="reviewEvidenceConflict" disabled="{{busy||pending||viewBusy}}">核对工单和旧证据草稿冲突</button><button wx:if="{{evidenceDraftView.canAbandon}}" class="simple" bindtap="abandonEvidence" disabled="{{busy||pending||viewBusy}}">放弃此未关联草稿（服务器原件保留）</button></view>
+   <block wx:elif="{{evidenceKinds.length}}"><view class="title">登记下一张真实相机证据</view><view class="sub">每张独立核对院落、工单、版本与用途。拍摄文件可能由手机平台压缩；接收时间不等于实际拍摄时间。</view><button wx:for="{{evidenceKinds}}" wx:key="id" data-id="{{item.id}}" class="{{evidenceKind===item.id?'primary':'secondary'}}" bindtap="evidenceKind" disabled="{{busy||pending||viewBusy}}">{{item.label}}</button><input value="{{evidenceTitle}}" bindinput="evidenceTitle" maxlength="120" placeholder="本张证据实际内容" disabled="{{busy||pending||viewBusy}}"/><button class="primary" bindtap="captureEvidence" disabled="{{!evidenceKind||!evidenceTitle||busy||pending||viewBusy}}">调用相机拍摄并上传接收文件</button></block>
+   <view wx:else class="sub">当前服务器没有允许登记的证据阶段；不要手输或伪造附件凭据。</view>
+  </block></view><view class="card"><view class="title">质量验收：{{order.qualityText}}</view><view class="sub">完工不等于业主认可，要求复查保留原证据与结论。</view>
+   <view wx:for="{{completions}}" wx:for-item="c" wx:key="revision" class="item"><view>完工记录第 {{c.revision}} 版</view><view>{{c.summary}}</view><view wx:if="{{c.reviewLabel}}" class="sub">{{c.reviewLabel}} · {{c.reviewAt}} · {{c.review.reason}}</view><view wx:for="{{c.evidenceRefs}}" wx:key="*this" class="sub">完工证据引用：{{item}}</view></view>
+  </view>
+  <view class="card"><view class="title">费用核账：{{order.financeText}}</view><view class="sub">验收与结清独立；本系统不发起任何付款。</view><view wx:for="{{reconciliations}}" wx:key="id" class="item">核账 {{item.amountText}} 元 · {{item.confirmedBy?'已有确认记录':'待确认'}}<view class="sub">凭据引用：{{item.evidenceRef}}</view></view><view wx:for="{{disputes}}" wx:key="id" class="item">费用异议：{{item.reason}}</view></view>
+  <view class="card"><view class="title">当前可操作事项</view><view wx:if="{{!actionItems.length}}" class="sub">服务端未提供当前可执行动作或缺真实依据；不自动补齐资格。真实微信图片及附件查看仍待联调。</view>
+   <button wx:for="{{actionItems}}" wx:key="id" data-id="{{item.id}}" bindtap="choose" class="secondary" disabled="{{pending||busy||evidencePending||viewBusy}}">{{item.label}}</button>
+  </view>
+  <view wx:if="{{selected}}" class="card warning">
+   <view class="title">{{selected.label}}</view><view class="sub">本院工单第 {{order.version}} 版 · 来源 {{order.originNumber}}。核实后再提交。</view>
+   <block wx:if="{{selected.id==='dispatch-contract'}}">
+    <view class="label">有效合同授权</view><picker range="{{grants}}" range-key="label" bindchange="chooseGrant" disabled="{{pending||busy||evidencePending||viewBusy}}"><view class="card">{{grantName||'请选择'}}</view></picker><view wx:for="{{grants}}" wx:key="id" class="sub">{{item.label}}：合同额度 {{item.limitText}} 元</view><view class="label">本次明确锁定额度（元）</view><input data-field="limitYuan" value="{{limitYuan}}" bindinput="edit" type="digit" maxlength="13" disabled="{{pending||busy||evidencePending||viewBusy}}"/>
+   </block>
+   <view wx:if="{{selected.id==='start'}}" class="item">仅按上方已批准工作范围开始，不表示已经完成或结算。</view>
+   <block wx:if="{{selected.id==='record-expense'}}">
+    <view>实际发生费用不等于已获授权。超额、范围外或时点不符一律待核对。</view><view class="label">归属范围</view><picker range="{{scopeOptions}}" range-key="description" bindchange="chooseScope" disabled="{{pending||busy||evidencePending||viewBusy}}"><view class="card">{{scopeName||'请选择'}}</view></picker><button class="simple" bindtap="outsideScope" disabled="{{pending||busy||evidencePending||viewBusy}}">不在已登记范围 / 待核对</button>
+    <view class="field"><view class="label">费用类别</view><button wx:for="{{categories}}" wx:key="id" data-id="{{item.id}}" bindtap="chooseCategory" class="{{expenseCategory===item.id?'primary':'secondary'}}" disabled="{{pending||busy||evidencePending||viewBusy}}">{{item.label}}</button></view><view class="label">实支金额（元）</view><input data-field="expenseYuan" value="{{expenseYuan}}" bindinput="edit" type="digit" maxlength="13" disabled="{{pending||busy||evidencePending||viewBusy}}"/>
+    <view class="label">真实费用发生时间（必选）</view>
+    <button class="{{expenseTimeMode==='now'?'primary':'secondary'}}" bindtap="expenseNow" disabled="{{pending||busy||evidencePending||viewBusy}}">费用刚刚发生（现在）</button>
+    <view wx:if="{{expenseTimeMode==='now'}}" class="card tinted">您刚刚明确选择的设备精确时刻：{{expenseExactText}}。仅用于费用此刻实际发生；提交会保留该时刻，不自动改写为上传或提交时间。</view>
+    <view class="sub">历史费用请选择实际日期和分钟。不自动改晚或推断先后；同一分钟内若无法证明批准/开工之后发生，仍须凭真实依据核对，不能人为调整发生时刻。</view>
+    <picker mode="date" value="{{expenseDate}}" bindchange="expenseDate" disabled="{{pending||busy||evidencePending||viewBusy}}"><view class="card">历史发生日期：{{expenseDate||'请选择'}}</view></picker><picker mode="time" value="{{expenseTime}}" bindchange="expenseTime" disabled="{{pending||busy||evidencePending||viewBusy}}"><view class="card">历史发生时间（北京时间，精确至分钟）：{{expenseTime||'请选择'}}</view></picker>
+   </block>
+   <block wx:if="{{selected.id==='complete'}}">
+    <view class="label">真实完工说明</view><textarea data-field="summary" value="{{summary}}" bindinput="edit" maxlength="500" disabled="{{pending||busy||evidencePending||viewBusy}}"/>
+    <view class="label">已核验完工证据（不能自行编造编号）</view><checkbox-group bindchange="completionRefs"><label wx:for="{{evidenceList}}" wx:key="id" class="item"><checkbox value="{{item.id}}" disabled="{{pending||busy||evidencePending||viewBusy}}"/>{{item.label}}</label></checkbox-group>
+    <view class="label">费用声明（必须明确）</view><button class="{{noFeeChoice==='yes'?'primary':'secondary'}}" data-id="yes" bindtap="noFee" disabled="{{pending||busy||evidencePending||viewBusy}}">确认本单无费用</button><button class="{{noFeeChoice==='no'?'primary':'secondary'}}" data-id="no" bindtap="noFee" disabled="{{pending||busy||evidencePending||viewBusy}}">费用另行核对</button>
+   </block>
+   <block wx:if="{{selected.id==='review-quality'}}"><view>核对最新完工记录以及已有凭据。质量确认不代表已结清费用。</view><button class="{{qualityDecision==='accepted'?'primary':'secondary'}}" data-id="accepted" bindtap="quality" disabled="{{pending||busy||evidencePending||viewBusy}}">确认完工质量</button><button class="{{qualityDecision==='rework'?'primary':'secondary'}}" data-id="rework" bindtap="quality" disabled="{{pending||busy||evidencePending||viewBusy}}">要求复查</button></block>
+   <block wx:if="{{selected.id==='reconcile'}}"><view>核账金额按实际已核授权支出：{{order.actualText}} 元，不使用报价上限金额。</view><view wx:if="{{order.finance==='disputed'}}" class="label">异议解决依据</view><button wx:for="{{evidenceOptions}}" wx:key="id" wx:if="{{item.kind==='dispute-resolution'}}" class="{{resolutionId===item.id?'primary':'secondary'}}" data-id="{{item.id}}" bindtap="chooseResolution" disabled="{{pending||busy||evidencePending||viewBusy}}">{{item.label}}</button></block>
+   <block wx:if="{{selected.id==='reconcile'||selected.id==='record-expense'}}"><view class="label">选择真实已登记凭据</view><view wx:if="{{!evidenceList.length}}" class="sub">没有已核实凭据，当前不能提交。</view><button wx:for="{{evidenceList}}" wx:key="id" class="{{evidenceId===item.id?'primary':'secondary'}}" data-id="{{item.id}}" bindtap="chooseEvidence" disabled="{{pending||busy||evidencePending||viewBusy}}">{{item.label}}</button></block>
+   <view wx:if="{{selected.id==='confirm-settlement'}}">核对上方真实核账凭证及实支 {{order.actualText}} 元。确认结清记录不是在线付款。</view>
+   <view wx:if="{{selected.id==='close'}}">关闭须同时质量获认可、账务已清或无需结算，且额度释放完成。</view>
+   <textarea wx:if="{{selected.id==='review-quality'||selected.id==='dispute-fee'||selected.id==='cancel'}}" data-field="reason" value="{{reason}}" bindinput="edit" maxlength="500" disabled="{{pending||busy||evidencePending||viewBusy}}" placeholder="具体原因或遗留问题"/>
+   <checkbox-group bindchange="confirm"><label><checkbox value="yes" checked="{{finalConfirmed}}" disabled="{{pending||busy||evidencePending||viewBusy}}"/>我已核对工单、实际内容和本次动作，不把其他环节视为已完成。</label></checkbox-group><button class="primary" bindtap="submit" disabled="{{!finalConfirmed||pending||busy||evidencePending||viewBusy}}">明确提交此动作</button><button class="simple" bindtap="cancelAction" disabled="{{pending||busy||evidencePending||viewBusy}}">取消</button>
+  </view>
+ </block>
+ <view wx:if="{{pending}}" class="info">待核：{{pendingSummary}}</view><button wx:if="{{pending&&!conflict&&!blocked}}" class="secondary" bindtap="retry" disabled="{{busy}}">按原编号重试</button><button wx:if="{{conflict&&!blocked}}" class="secondary" bindtap="reviewConflict">刷新后重新核对（不自动提交）</button>
+ <button class="simple" bindtap="refresh" disabled="{{busy}}">刷新工单与权限</button><button class="simple" bindtap="list">返回工单列表</button>
+</view>

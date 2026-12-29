@@ -48,7 +48,7 @@
         <view>{{item.title || item.description || item.note || '问题记录'}} · {{item.statusText}}</view>
         <view class="sub">编号 {{item.id}} · 版本 {{item.version}}</view>
         <view wx:for="{{item.progress}}" wx:for-item="entry" wx:key="id" class="item"><view>{{entry.text}}</view><view class="sub">{{entry.at || entry.createdAt || entry.submittedAt}}</view></view>
-        <button wx:for="{{item.attachmentIds}}" wx:for-item="photoId" wx:key="*this" class="simple" data-id="{{photoId}}" bindtap="openOriginal" disabled="{{busy}}">查看授权问题原件</button>
+        <button wx:for="{{item.attachmentIds}}" wx:for-item="photoId" wx:key="*this" class="simple" data-id="{{photoId}}" bindtap="openOriginal" disabled="{{busy}}">查看授权问题原件</button><button wx:if="{{canObserve}}" class="secondary" data-id="{{item.id}}" bindtap="openWorkOrder" disabled="{{busy||pending||auxPending}}">核对关联工单 / 转工单资格</button>
         <button wx:if="{{canObserve&&item.canProgress}}" class="secondary" data-mode="progress" data-id="{{item.id}}" bindtap="changeMode" disabled="{{busy||pending||auxPending}}">补进展{{item.pending?' · 有待确认提交':''}}</button>
       </view>
       <button wx:if="{{canObserve&&mode==='observe'}}" class="simple" bindtap="newProblem" disabled="{{busy||pending||auxPending}}">明确另报一个新问题</button>

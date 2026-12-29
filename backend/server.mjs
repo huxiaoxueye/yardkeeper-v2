@@ -1,6 +1,9 @@
+import {dispatchWorkOrder,workorderHomeDecisions} from './workorder-http.mjs'
+import {createAttachmentStore,decodeAttachmentBase64,defaultMediaValidators} from './attachments.mjs'
+import {createPillowJpegValidator} from './pillow-jpeg.mjs'
 import {dispatchObservation,observationHome,lastObservedStatus} from './observation.mjs'
 import {dispatchPlanning} from './planning.mjs'
-import {dispatchOnboarding,readPublicIntro} from './onboarding.mjs'
+import {dispatchOnboarding,readPublicIntro,serviceAuthorization,serviceScope} from './onboarding.mjs'
 import { createServer } from 'node:http'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
@@ -8,8 +11,9 @@ import { pathToFileURL } from 'node:url'
 import { openDb, tx, managerCandidates } from './db.mjs'
 import { createRequest, listRequests, detail, parseCommand, command, today } from './lifecycle.mjs'
 
-const VERSION='0.3.1'
+const VERSION='0.4.0'
 const roles = new Set(['owner','manager'])
+const workDependencies=()=>({serviceAuthorization,serviceScope,createAttachmentStore,decodeAttachmentBase64,validators:process.env.YK_ENABLE_JPEG==='1'?{...defaultMediaValidators,'image/jpeg':createPillowJpegValidator()}:defaultMediaValidators})
 const now=()=>new Date().toISOString()
 const digest=t=>createHash('sha256').update(t,'utf8').digest('hex')
 class ApiError extends Error { constructor(status,code,message,details){super(message);this.status=status;this.code=code;this.details=details} }
@@ -119,11 +123,12 @@ function home(db,c) {
   const home={yard:c.yard,role:c.role,risks:c.role==='owner'?requests.filter(x=>x.needsAssignment).map(x=>({id:x.id,title:x.title,status:x.status,message:'责任管家未分配或资格变化，请联系核对'})):[],needsAssignmentCount:requests.filter(x=>x.needsAssignment).length,pending:c.role==='owner'?requests.filter(x=>x.allowedActions.includes('decide-reschedule')).map(x=>({id:x.id,title:x.title,status:x.status,proposalDate:x.proposalDate})):[],recentResults:[],
     nextArrangements:requests.filter(x=>x.scheduledDate).map(x=>({id:x.id,title:x.title,scheduledDate:x.scheduledDate,status:x.status,authorization:false})),
     todos:c.role==='manager'?todos:[],requestCount:queued.length,message:'尚无现场巡查记录；暂无数据不代表现场正常。已确认安排不等于开工或费用授权。',notificationState:'not-configured'}
-  return {...home,risks:[...field.risks,...home.risks],recentResults:field.recentResults,nextArrangements:[...home.nextArrangements,...field.nextArrangements],todos:[...home.todos,...field.todos],message:field.recentResults.length?'仅显示有记录的实际观察；未查不等于正常。安排不等于开工或费用授权。':home.message}
+  return {...home,pending:[...home.pending,...workorderHomeDecisions(db,c,workDependencies())],risks:[...field.risks,...home.risks],recentResults:field.recentResults,nextArrangements:[...home.nextArrangements,...field.nextArrangements],todos:[...home.todos,...field.todos],message:field.recentResults.length?'仅显示有记录的实际观察；未查不等于正常。安排不等于开工或费用授权。':home.message}
 }
 async function dispatch(db,demo,req,res) {
   const method=req.method
   const path=new URL(req.url,'http://localhost').pathname
+  if(await dispatchWorkOrder(db,demo,req,res,{context,json,send,fail,...workDependencies()}))return
   if(await dispatchObservation(db,demo,req,res,{context,json,send,fail,jpeg:process.env.YK_ENABLE_JPEG==='1'}))return
   if(await dispatchPlanning(db,demo,req,res,{context,json,send,fail}))return
   if(await dispatchOnboarding(db,demo,req,res,{identity,context,json,send,fail}))return

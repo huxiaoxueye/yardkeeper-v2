@@ -17,7 +17,11 @@
     "pages/service-config/index",
     "pages/labels/index",
     "pages/plans/index",
-    "pages/inspection/index"
+    "pages/inspection/index",
+    "pages/workorders/index",
+    "pages/workorder-create/index",
+    "pages/workorder-detail/index",
+    "pages/workorder-quote/index"
   ],
   "window": {
     "navigationBarTitleText": "院管家",

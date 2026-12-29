@@ -1,0 +1,21 @@
+<view class="screen">
+ <view class="eyebrow">{{yardName}} · 问题核实</view><view class="headline">建立工单</view>
+ <view class="card warning">仅能从本院已登记的真实问题建立工单，同一来源不可重复转单。保存只是核实与追踪，不是报价同意、派工或实际完成。</view>
+ <view wx:if="{{loading}}" class="info">核对当前可用的问题来源及责任人员…</view><view wx:if="{{error}}" class="error">{{error}}</view><view wx:if="{{receipt}}" class="card tinted">{{receipt}}</view>
+ <view wx:if="{{created}}" class="card"><view class="title">来源：{{created.originNumber}}</view><view>工单编号：{{created.id}}</view><button class="primary" bindtap="open">查看新工单</button></view>
+ <view wx:elif="{{!loading&&!blocked&&!canCreate}}" class="sub">当前服务端未授权建单。</view><block wx:elif="{{!loading&&!blocked&&canCreate}}">
+  <view class="card">
+   <view class="label">实际问题来源</view><picker range="{{issues}}" range-key="label" bindchange="chooseIssue" disabled="{{pending||busy}}"><view class="card">{{issueName||'请选择'}}</view></picker>
+   <view wx:if="{{issue}}" class="item"><view>{{issue.title||issue.summary}}</view><view class="sub">来源编号 {{issue.originNumber}} · {{issue.pointName||'位置由服务端核对'}}</view></view>
+   <view wx:if="{{contractScopes.length}}" class="card tinted"><view class="title">核对本点位真实委托范围</view><view wx:for="{{contractScopes}}" wx:key="code" class="item">{{item.description}} · {{item.pricingKind==='included'?'套餐包含':item.pricingKind==='quoted'?'另行报价':'不管理'}}<button wx:if="{{item.pricingKind!=='excluded'}}" class="secondary" data-code="{{item.code}}" bindtap="chooseContract" disabled="{{pending||busy}}">明确引用本范围</button><view wx:else class="sub">不管理项不能直接派工或报价。</view></view></view><view class="label">责任管家</view><picker range="{{managers}}" range-key="name" bindchange="chooseManager" disabled="{{pending||busy}}"><view class="card">{{responsibleName||'请选择'}}</view></picker>
+   <view class="field"><view class="label">范围编码（选填，留空自动生成）</view><input value="{{scopeCode}}" data-field="scopeCode" bindinput="edit" maxlength="80" placeholder="例如：clean-drain" disabled="{{pending||busy}}"/></view>
+   <view class="field"><view class="label">另行核实/待报价的具体处理内容（不代表已获授权）</view><textarea value="{{scopeDescription}}" data-field="scopeDescription" bindinput="edit" maxlength="250" disabled="{{pending||busy}}"/></view>
+   <button class="secondary" bindtap="addScope" disabled="{{pending||busy}}">加入本次范围</button>
+   <view wx:for="{{scopeRows}}" wx:key="code" class="item">{{item.description}} · {{item.code}}<button class="simple" data-code="{{item.code}}" bindtap="remove" disabled="{{pending||busy}}">移除</button></view>
+   <checkbox-group bindchange="confirm"><label><checkbox value="yes" checked="{{confirmed}}" disabled="{{pending||busy}}"/>核对来源及责任人，理解本次仅创建待核实工单。</label></checkbox-group>
+   <button class="primary" bindtap="submit" disabled="{{!confirmed||pending||busy}}">登记工单</button>
+  </view>
+ </block>
+ <view wx:if="{{pending}}" class="info">待核：{{pendingSummary}}</view><button wx:if="{{pending&&!conflict&&!blocked}}" class="secondary" bindtap="retry" disabled="{{busy}}">按原编号重试</button><button wx:if="{{conflict&&!blocked}}" class="secondary" bindtap="reviewConflict">刷新后重新核对（不自动提交）</button>
+ <button class="simple" bindtap="list">返回工单</button>
+</view>

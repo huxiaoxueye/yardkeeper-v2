@@ -115,7 +115,7 @@ test('unknown future schema rejected without erasing stored demo data',async t=>
     const x=createApp({demo:true,dbPath:path})
     const code=x.db.prepare('SELECT code FROM scan_codes LIMIT 1').get().code
     await x.close()
-    const raw=new DatabaseSync(path);raw.prepare('INSERT INTO schema_migrations VALUES (?,?,?)').run(6,new Date().toISOString(),'unknown');raw.close()
+    const raw=new DatabaseSync(path);raw.prepare('INSERT INTO schema_migrations VALUES (?,?,?)').run(7,new Date().toISOString(),'unknown');raw.close()
     assert.throws(()=>createApp({demo:true,dbPath:path}),/Unsupported/)
     const verify=new DatabaseSync(path);assert.equal(verify.prepare('SELECT code FROM scan_codes WHERE code=?').get(code).code,code);verify.close()
   }finally{rmSync(dir,{recursive:true,force:true})}

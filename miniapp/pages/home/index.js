@@ -27,7 +27,7 @@ Page({
       if(!home.yard || home.yard.id!==context.yardId || home.role!==context.role) throw Error('当前院落或身份与返回结果不符')
       const items=[
         {key:'risk',title:'紧急风险',empty:'暂无已登记的紧急风险',items:rows(home.risks)},
-        {key:'pending',title:context.role==='owner'?'待您决定':'待处理 / 待回复',empty:'当前没有待决定事项，不代表院况全部正常',items:rows(home.pending)},
+        {key:'pending',title:context.role==='owner'?'待您决定':'待处理 / 待回复',empty:'当前没有待决定事项，不代表院况全部正常',items:rows(home.pending,context.yardId)},
         {key:'recent',title:'最近服务结果',empty:'暂无已登记的服务结果，不视为正常',items:rows(home.recentResults)},
         {key:'next',title:'下一次安排',empty:'暂无已登记的后续安排',items:rows(context.role==='owner'&&Array.isArray(home.nextArrangements)?home.nextArrangements.filter(v=>v.kind!=='task'):home.nextArrangements)}
       ]
@@ -67,7 +67,9 @@ Page({
     },fail:()=>this.setData({error:'未能扫码，可从点位清单查看标签。'})})
   },
   requests(){api.navigate('/pages/requests/index')},
+  workorders(){const s=getApp().session.snapshot();if(s.context&&['owner','manager'].includes(s.context.role)&&!this.data.loading&&!this.data.error)api.navigate('/pages/workorders/index?yardId='+encodeURIComponent(s.context.yardId))},
   openInspection(e){const id=e.currentTarget.dataset.point,observation=e.currentTarget.dataset.observation||'',s=getApp().session.snapshot();if(s.context&&['owner','manager'].includes(s.context.role)&&this.data.sections.some(section=>section.items.some(row=>row.inspectionPointId===id&&row.observationId===observation)))api.navigate('/pages/inspection/index?yardId='+encodeURIComponent(s.context.yardId)+'&pointId='+encodeURIComponent(id)+'&source=manual'+(observation?'&observationId='+encodeURIComponent(observation):''))},
+  openWorkDecision(e){const id=e.currentTarget.dataset.id,type=e.currentTarget.dataset.type,s=getApp().session.snapshot();if(s.context&&this.data.sections.some(section=>section.key==='pending'&&section.items.some(row=>row.workOrderId===id&&row.decisionType===type)))api.navigate('/pages/workorder-detail/index?yardId='+encodeURIComponent(s.context.yardId)+'&id='+encodeURIComponent(id))},
   openRequest(e){const id=e.currentTarget.dataset.id,s=getApp().session.snapshot();if(s.context&&this.data.sections.some(section=>section.items.some(row=>row.requestId===id)))api.navigate('/pages/request-detail/index?yardId='+encodeURIComponent(s.context.yardId)+'&id='+encodeURIComponent(id))},
   today(){if(this.data.hasManager)api.navigate('/pages/today/index')},
   createYard(){const s=getApp().session.snapshot();if(s.token&&s.yards.some(y=>y.roles.includes('manager')))api.navigate('/pages/onboarding-create/index')},

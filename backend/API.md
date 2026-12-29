@@ -1,4 +1,4 @@
-# 院管家 V2 v0.3.1 API（本地演示；非微信联调）
+# 院管家 V2 v0.4.0 API（本地演示；非微信联调）
 
 - Node.js 24+，SQLite 单实例；演示数据库与非演示数据库严格分离。
 - 所有响应为 JSON，成功返回对应对象，失败 `{error:{code,message}}`；`Cache-Control: no-store`。
@@ -142,6 +142,61 @@ schema_migrations 版本 3 与 onboarding 子迁移检查摘要同事务写入�
 
 主页及点位实际投影仅显示已有观察和未结问题，状态未知不作正常；当前没有现场事实时明确无记录，非全院正常。schema5 观测、问题、私图表与版本摘要同迁移事务，保留前4版本源数据，不回写既有计划/扫码/请求；旧版拒绝新 schema，回退使用独立备份。真实实物钥匙/保管物、水电交接签认、交接项照片关联仍需另行实现，当前现状表仅文字事实；真实微信绑定、实体码、平台相机/弱网/隐私和现场验收未联调。私有照片容量、异地恢复、正式高并发 JPEG 有界资源措施尚未现场测试。
 
+## v0.4.0 真实来源工单、授权、报价、验收与核账
+
+所有工单均由既有同院/同点真实未结问题产生，原 source number 保留。同一问题仅能转一工单；已补正原观察不能充作当前事实或开工证据，须有有效未补正观察或真实同点已提交的后续进展，新证据与历史源照片分开核验。历史保留但不自动关闭问题。当前有效委托与指定业主/管家是授权边界，零工作单或 triage 不代表已经取得授权。被撤权/非实际负责者/指定审批人不符、错误院上下文、错误证据立即拒绝；同人兼任不得代批报价或结算。
+
+读模型：
+
+- GET /api/work-orders -> {yardId,orders,allowedActions,eligibleIssues,managers}；eligibleIssues 含真实 contractScopes: [{code,description,pricingKind,frequency,feeLimitMinor,acceptanceMode}]。
+- GET /api/work-orders/:id -> {yardId,order,allowedActions,quotes,expenses,completions,questions,disputes,reconciliations,evidenceOptions,grants,issue,evidenceKinds}；实际每项允许动作由服务端计算，非当前授权不展示可执行。issue.evidenceRefs 当前真实有效来源，historicalEvidenceRefs 留作核权限历史查阅，不作开工证明。
+- GET /api/work-orders/:id/quotes/:quoteId -> 当前院实际报价版本，yardId,orderId,id,revision,authorId,approverId,scope,lines,totalMinor,oldLimitMinor,newTotalMinor,changeMinor,expiresAt,state,reason,decidable。oldLimitMinor/changeMinor 只取实际创建报价回执，不能由上一草稿推断；证据缺失返回 null。
+- order: {id,yardId,pointId,issueId,originNumber,responsibleId,scope,state,quality,finance,version,updatedAt,startedAt,authorization,actualMinor,unapprovedMinor,expenseCount}。authorization 为 null 或真实 sourceType/sourceId/sourceVersion/scope/limitMinor/reservedMinor/consumedMinor/releasedMinor。
+- GET /api/home 的 pending 新增当前确有权限决定的 kind:"work-order"，含 orderId/decisionType:"quote"或"quality"或"settlement"/version，报价金额/期限/quoteId，质量 completionRevision/canApprove，核账 reconciliationId/amountMinor；点击详情核对。过期、历史、非指定/本人代批事项不作为可执行待决定。最多20条工单决定提示，非全量未结事项。
+
+任何写都需当前 session、明确院落及角色，带 clientRequestId；除创建外均 expectedVersion，旧版本不写、同键同内容只原回执、不同内容冲突。错误返回400/403/404/409/503等；工作单成功回执 {yardId,receipt:{order,...},replayed}。历史成功回执与当前状态分离，客户端必须重新GET详情；已经变化的重放会标 historicalReceipt:true,currentVersion，不据旧回执再次审批。
+
+首次工单创建：POST /api/issues/:issueId/to-work-order {clientRequestId,responsibleId,scope:[{code,description}]}。scope 明确对应实际原范围，并在后续每次授权/开始时校验。下列相对 /api/work-orders/:id 路径均使用 POST，常规提交字段略：
+
+| 动作 | 附加字段 |
+|---|---|
+| /dispatch-contract | grantId,limitMinor,scope |
+| /quotes | scope,lines:[{category,description,amountMinor}],expiresAt,reason |
+| /quotes/:quoteId/submit | revision |
+| /quotes/:quoteId/decide | revision,decision:"approved"或"rejected",reason? |
+| /quotes/:quoteId/ask | question |
+| /quotes/:quoteId/reply | questionId,answer |
+| /quotes/:quoteId/withdraw 或 expire | reason |
+| /start | scope |
+| /expenses | expenseKey,category,scopeCode,amountMinor,evidenceRef,incurredAt |
+| /complete | scope,summary,evidenceRefs:[],noFee:boolean |
+| /review | completionRevision,decision:"accepted"或"rework",reason? |
+| /dispute | reason |
+| /reconcile | actualTotalMinor,evidenceRef,resolutionRef? |
+| /settle | reconciliationId |
+| /close | 无额外字段 |
+| /cancel | reason |
+
+套餐内权限只能从已明确确认有效同点 included 委托的真实总次数（频次文字完整匹配“共N次”）及金额上限解析，未知频次/每日每周等不推算总次数；稳定 grantId 不因换版重置额度，合成或文本不是实际用户签认。授权、占额、派工状态、幂等与审计同事务。套餐内与额外报价为互斥授权来源，不自动混合增项或转换；不管理项（excluded）不允许报价自动绕过。非 excluded 真实有效点位新发现额外范围可明确拟为待报价事项，由指定业主另行审批，创建/查看/询问均不授权或扣款。
+
+金额是整数分，成本类别 labor/material/travel/outsourcing，逐项求和，拒浮点/负数/上限溢出。报价必须当前版本、未超期、指定有效且非发起人业主；拒绝增项保留旧授权，新增项执行暂停。18000原总上限改为23000是新总上限，不叠加；实际21000已批准实支仅计一次，未用2000经双方核账后释放。新授权不会追认旧时点未批准、越额或未报价类别实支；事实如实保留，禁止无独立解决依据结清。查看、询问、完工、质量验收、核账、付款各自独立。质量状态与费用状态分开；有异议留记录并暂停结清，核账需真实证据与另一指定人确认。close 要求所需质量通过、账务 settled或确认无费、剩余额度0。完全免费且真实约定经理复核可 manager 复核，不冒称业主。没有在线支付/扣款，本系统记录的费用和核对依据不自动证明对外已付款。
+
+工单私有照片/凭据仍采用实际接收私有 BLOB 和 SHA。以下只允许当前有效真实工单责任人及适当状态：
+
+| 工单证据路径 | 请求/返回 |
+|---|---|
+| POST /api/work-orders/:id/evidence/drafts | {kind,title,clientRequestId,expectedVersion}，kind before/progress/after/completion/expense/reconciliation/dispute-resolution，仅 detail.evidenceKinds 真实可选；{yardId,draft,replayed} |
+| POST /api/work-orders/:id/evidence-upload/:draftId | {clientRequestId,mimeType,sha256,base64,capturedAt?,captureSource,backfillReason?}；{yardId,receipt,replayed}；旧成功同键同字节在已失效草稿只可历史查看，不允许新上传 |
+| POST /api/work-orders/:id/evidence-finalize/:draftId | {clientRequestId,attachmentId,expectedVersion}；同交易校验归属、实际图片、关联用途、草稿、工单版本、审计；{yardId,receipt:{order,attachmentId,kind,submittedAt},replayed} |
+| GET /api/work-orders/:id/evidence-drafts/:draftId | 本人草稿、真实 canWrite、当前有效草稿实际附件 |
+| POST /api/work-orders/:id/evidence-abandon/:draftId | {clientRequestId,expectedVersion}；明确放弃未提交草稿，原件保留并依后续政策管理，不自动物理删除 |
+| GET /api/work-orders/:id/evidence/:attachmentId/meta | {yardId,orderId,attachment}，具体工单和证据实时核权 |
+| GET /api/work-orders/:id/evidence/:attachmentId/original | 原件二进制私有/no-store、实际类型和长度、SHA校验；不同院/订单即使同点位也不能读，通用观察附件入口不授予工单私图访问 |
+
+开展前要有当前真实源问题照片或本工单真实 before 证据；危险先避险记录，不为满足照片要求冒险。完工照片须明确用途且真实收到时间不早于开始，返工后须新证据；质量/结算确认再次核字节，损坏或被退回的证据不当真实有效凭证。图片仅为提交人实际提供的指定用途文件，不自动证明实地、付款或发票真实性。未经许可无公众链接；JPEG 仅相同可信本机适配显式启用，预览仍未生成。
+
+schema6 迁移留前1–5 checksum 和旧数据，工单 source/证据数据库约束防同点跨单错绑；旧版本拒绝打开新版库。真正历史库迁移需冷备隔离复验，不自动覆盖原数据。本批尚不支持复杂混合授权、不同合同续期配额重置、未批费用追认/历史账务补正、工单负责人改派/真实多人审批、问题单正式单独关闭。真实微信、现场照片和实物交接、实际合同/应急额度/证据签认仍需正式核验和线下管理。
+
 ## 版本边界
 
-真实微信身份绑定、真实小程序码、会话卡片、订阅及消息模板、正式域名仍未配置。站内待办为真实本地请求状态而非送达微信通知。当前接手现状仍仅文字结构化记录，真实签认、钥匙/门禁实物交接、交接项照片关联和现场验收后续；已支持本地配置、未来计划、现场观察与问题记录、私图、明确实际观察复核，但暂不支持正式问题结案、实际处置工单、报价、质量验收、实际付款或结算月报。授权状态用于后续业务检查，不可代替次数、有效期、额度、额外收费审批和派工事务。公开访客状态只验证源站不缓存，微信实机、缓存与分享卡需真实平台验证。所有演示都使用合成身份/合成院落，不代替业务责任人签认，也不部署到公网。
+真实微信身份绑定、真实小程序码、会话卡片、订阅及消息模板、正式域名仍未配置。站内待办为真实本地请求状态而非送达微信通知。当前接手现状仍仅文字结构化记录，真实签认、钥匙/门禁实物交接、交接项照片关联和现场验收后续；已支持本地配置、未来计划、现场观察与问题记录、私图、明确实际观察复核，并支持独立工单、报价、授权、证据、质量与双方核账；仍不支持正式问题单自动结案、在线付款或月报发布。授权状态用于后续业务检查，不可代替次数、有效期、额度、额外收费审批和派工事务。公开访客状态只验证源站不缓存，微信实机、缓存与分享卡需真实平台验证。所有演示都使用合成身份/合成院落，不代替业务责任人签认，也不部署到公网。

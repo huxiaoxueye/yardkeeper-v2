@@ -299,5 +299,22 @@ Page({
   }catch(err){if(this.active(s,seq)&&!err.stale){if([400,422].includes(err.status)||(err.status===409&&['STATE_CONFLICT','VERSION_CONFLICT'].includes(err.code))){this.session.clearDraft(key);this.setData({busy:false,auxPending:false,error:api.issueText(err)+' 请刷新版本后重新明确操作。'})}else this.setData({busy:false,error:api.issueText(err)+' 原提交编号保留，请核对后重试。'})}}
  },
  home(){api.home()},
+ async openWorkOrder(e){
+  if(!this.active()||this.expected.role!=='manager'||this.data.blocked||this.data.loading||this.data.busy||this.data.pending||this.data.auxPending)return
+  const issue=this.details&&this.details.issues.find(x=>x.id===eventId(e,'id')&&H.objectInPoint(x,this.expected))
+  if(!issue)return
+  const s=this.s,seq=this._seq
+  this.setData({busy:true,error:''})
+  try{
+   const r=await api.request('/api/work-orders',{snapshot:s})
+   if(!this.active(s,seq))return
+   if(!r||r.yardId!==this.expected.yardId||!Array.isArray(r.orders)||r.orders.some(x=>x.yardId!==this.expected.yardId))throw Error('工单所属院落未核实。')
+   const old=r.orders.find(x=>x.issueId===issue.id&&x.pointId===this.expected.pointId&&H.opaque(x.id))
+   this.setData({busy:false})
+   if(old)return api.navigate('/pages/workorder-detail/index?yardId='+encodeURIComponent(this.expected.yardId)+'&id='+encodeURIComponent(old.id))
+   if(!H.list(r.allowedActions).includes('create')||!H.list(r.eligibleIssues).some(x=>x.id===issue.id&&x.yardId===this.expected.yardId&&x.pointId===this.expected.pointId)){this.fail('当前问题尚不可转工单，请先核对真实资格与委托范围。');return}
+   api.navigate('/pages/workorder-create/index?yardId='+encodeURIComponent(this.expected.yardId)+'&issueId='+encodeURIComponent(issue.id))
+  }catch(err){if(this.active(s,seq)&&!err.stale)this.setData({busy:false,error:api.issueText(err)})}
+ },
  returnPoint(){if(wx.navigateBack)wx.navigateBack();else api.home()}
 })

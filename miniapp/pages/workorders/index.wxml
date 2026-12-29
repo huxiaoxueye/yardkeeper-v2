@@ -1,0 +1,15 @@
+<view class="screen">
+ <view class="eyebrow">{{yardName}} · 服务处理</view><view class="headline">工单记录</view>
+ <view class="card warning">问题上报不是授权或自动派工。质量验收与费用核账分别追踪；没有实际费用和完成依据，不能把事项标成已处理。</view>
+ <view wx:if="{{loading}}" class="info">正在核对当前院落工单…</view><view wx:if="{{error}}" class="error">{{error}}</view>
+ <block wx:if="{{!loading&&!blocked}}">
+  <button wx:if="{{canCreate}}" class="primary" bindtap="create">从已登记问题建立工单</button>
+  <view wx:if="{{!orders.length}}" class="sub">暂无工单记录，不表示院落状态全部正常。</view>
+  <view wx:for="{{orders}}" wx:key="id" class="card">
+   <view class="title">来源 {{item.originNumber}}</view><view class="label">工单 {{item.id}}</view>
+   <view class="item">处理：{{item.stateText}}</view><view>质量：{{item.qualityText}}</view><view>费用：{{item.financeText}}</view><view class="sub">批准上限：{{item.limitText}} · 实际登记 {{item.actualText}} 元</view>
+   <button class="secondary" data-id="{{item.id}}" bindtap="open">查看工单与下一步</button>
+  </view>
+ </block>
+ <button class="simple" bindtap="refresh">刷新</button><button class="simple" bindtap="home">返回院落</button>
+</view>
