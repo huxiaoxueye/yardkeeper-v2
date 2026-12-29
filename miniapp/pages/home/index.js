@@ -1,19 +1,20 @@
 const api = require('../../utils/api')
 const { contextOptions, roleLabel } = require('../../utils/state')
 const { rows } = require('../../utils/view')
+const { chinaMinute,taskStatus }=require('../../utils/v03-planning-page')
 const { scanFromResult,scanRoute } = require('../../utils/scan')
 Page({
-  data:{ identityName:'', yardName:'', role:'', roleText:'', choices:[], choosing:false, noYards:false, loading:false, error:'', sections:[], requestCount:0, yardCount:0, signingOut:false, hasManager:false,needsAssignmentCount:0 },
+  data:{ identityName:'', yardName:'', role:'', roleText:'', choices:[], choosing:false, noYards:false, loading:false, error:'', sections:[], requestCount:0, yardCount:0, signingOut:false, hasManager:false,needsAssignmentCount:0,planLoading:false,planItems:[],planCount:0,planPausedCount:0,planError:'' },
   onLoad(){ if(wx.hideShareMenu) wx.hideShareMenu() },
   onShow(){ this.refresh() },
-  onHide(){ this._seq=(this._seq||0)+1;this.setData({sections:[],loading:false,requestCount:0}) },
+  onHide(){ this._seq=(this._seq||0)+1;this.setData({sections:[],loading:false,requestCount:0,planLoading:false,planItems:[],planCount:0,planPausedCount:0,planError:''}) },
   onPullDownRefresh(){ this.refresh().finally(()=>wx.stopPullDownRefresh()) },
   async refresh() {
     const seq=(this._seq||0)+1;this._seq=seq
     const session=getApp().session
     const s=session.snapshot()
     if (!s.token) { api.entry(); return }
-    this.setData({identityName:s.identity.name, yardName:s.context?s.context.yardName:'', role:s.context?s.context.role:'', roleText:roleLabel(s.context&&s.context.role), choices:contextOptions(s.yards), choosing:!s.context, noYards:s.yards.length===0, yardCount:s.yards.length,hasManager:s.yards.some(y=>y.roles.includes('manager')), sections:[],requestCount:0,needsAssignmentCount:0,loading:!!s.context,error:''})
+    this.setData({identityName:s.identity.name, yardName:s.context?s.context.yardName:'', role:s.context?s.context.role:'', roleText:roleLabel(s.context&&s.context.role), choices:contextOptions(s.yards), choosing:!s.context, noYards:s.yards.length===0, yardCount:s.yards.length,hasManager:s.yards.some(y=>y.roles.includes('manager')), sections:[],requestCount:0,needsAssignmentCount:0,planLoading:false,planItems:[],planCount:0,planPausedCount:0,planError:'',loading:!!s.context,error:''})
     try {
       const me=await api.request('/api/me',{scope:'identity',snapshot:s})
       if(this._seq!==seq)return
@@ -32,11 +33,25 @@ Page({
       ]
       if(context.role==='manager') items.splice(2,0,{key:'todo',title:'本院今日工作',empty:'暂无已登记的今日工作',items:rows(home.todos)})
       this.setData({sections:items,requestCount:Number(home.requestCount)||0,needsAssignmentCount:Number(home.needsAssignmentCount)||0,loading:false})
+      if(context.role==='owner')await this.loadPublishedPlans(fresh,seq)
     }catch(e) {
       if(this._seq!==seq||e.stale)return
       if(e.status===401){session.reset();api.entry();return}
       this.setData({sections:[],requestCount:0,loading:false,error:api.issueText(e)})
     }
+  },
+  async loadPublishedPlans(s,seq){
+    const session=getApp().session
+    this.setData({planLoading:true,planItems:[],planCount:0,planPausedCount:0,planError:''})
+    try{
+      const [t,p]=await Promise.all(['/api/tasks','/api/points'].map(path=>api.request(path,{snapshot:s})))
+      if(this._seq!==seq||!session.isCurrent(s))return
+      const yard=s.context.yardId
+      if(t.yardId!==yard||p.yardId!==yard||!Array.isArray(t.occurrences)||!Array.isArray(p.points)||t.occurrences.some(x=>x.yardId!==yard)||p.points.some(x=>x.yardId!==yard))throw Error('计划或点位所属院落无法核对。')
+      const now=chinaMinute(), future=t.occurrences.filter(x=>typeof x.slot==='string'&&x.slot>now),paused=future.filter(x=>x.state==='paused').length, upcoming=future.filter(x=>x.state==='scheduled')
+        .sort((a,b)=>a.slot.localeCompare(b.slot)).map(x=>({id:x.id,title:String(x.serviceCode||'服务事项'),pointName:(p.points.find(v=>v.id===x.pointId)||{}).name||'历史点位，编号 '+x.pointId,slot:x.slot.replace('T',' '),statusText:taskStatus(x.state)}))
+      this.setData({planLoading:false,planItems:upcoming.slice(0,8),planCount:upcoming.length,planPausedCount:paused})
+    }catch(e){if(this._seq===seq&&!e.stale&&session.isCurrent(s))this.setData({planLoading:false,planItems:[],planCount:0,planPausedCount:0,planError:api.issueText(e)})}
   },
   choose(){ this.setData({choosing:!this.data.choosing}) },
   select(e){
@@ -57,6 +72,7 @@ Page({
   createYard(){const s=getApp().session.snapshot();if(s.token&&s.yards.some(y=>y.roles.includes('manager')))api.navigate('/pages/onboarding-create/index')},
   onboarding(){const s=getApp().session.snapshot();if(s.context&&['owner','manager'].includes(s.context.role))api.navigate('/pages/onboarding/index?yardId='+encodeURIComponent(s.context.yardId))},
   publicIntro(){const s=getApp().session.snapshot();if(s.context&&['owner','manager'].includes(s.context.role))api.navigate('/pages/public-intros/index?yardId='+encodeURIComponent(s.context.yardId))},
+  planning(e){const page=e.currentTarget.dataset.page,s=getApp().session.snapshot();if(s.context&&s.context.role==='manager'&&['service-config','labels','plans'].includes(page))api.navigate('/pages/'+page+'/index?yardId='+encodeURIComponent(s.context.yardId))},
   points(){api.navigate('/pages/points/index')},
   arrange(){ api.navigate('/pages/request-edit/index') },
   contact(){api.navigate('/pages/contact/index')},
@@ -66,6 +82,6 @@ Page({
     const session=getApp().session,s=session.snapshot()
     let revoked=false
     try {const r=await api.request('/api/logout',{scope:'identity',method:'POST',snapshot:s});revoked=r.ok===true} catch(_) {}
-    if(session.isCurrent(s)){ session.reset();this.setData({sections:[],choices:[],identityName:'',yardName:'',role:'',requestCount:0,signingOut:false,hasManager:false}); if(revoked)api.entry(); else wx.showModal({title:'本机已退出',content:'未能确认服务器会话已撤销。请检查网络后再次登录。',showCancel:false,complete:()=>api.entry()}) }
+    if(session.isCurrent(s)){ session.reset();this.setData({sections:[],choices:[],identityName:'',yardName:'',role:'',requestCount:0,signingOut:false,hasManager:false,planLoading:false,planItems:[],planCount:0,planPausedCount:0,planError:''}); if(revoked)api.entry(); else wx.showModal({title:'本机已退出',content:'未能确认服务器会话已撤销。请检查网络后再次登录。',showCancel:false,complete:()=>api.entry()}) }
   }
 })

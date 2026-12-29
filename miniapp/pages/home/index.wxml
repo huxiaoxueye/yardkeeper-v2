@@ -23,6 +23,7 @@
       <button class="secondary" bindtap="contact">{{role==='owner'?'联系管家':'联系业主'}}</button>
     </view>
     <view class="actions"><button class="secondary" bindtap="onboarding">接手与委托</button><button class="simple" bindtap="publicIntro">访客介绍</button></view>
+    <view wx:if="{{role==='manager'}}" class="card"><view class="title">本院服务与计划</view><view class="sub">配置任务、核对入口标签、制定未来计划；不会自动签到或完成。</view><button class="simple" data-page="service-config" bindtap="planning">服务配置</button><button class="simple" data-page="labels" bindtap="planning">标签管理</button><button class="secondary" data-page="plans" bindtap="planning">制定计划</button></view>
     <button class="simple" bindtap="requests">服务请求 · {{requestCount}} 条待回复</button>
     <view wx:if="{{needsAssignmentCount}}" class="card warning"><view class="title">{{needsAssignmentCount}} 项责任人待核对</view><view class="sub">原负责人未分配或资格变化，尚不能视为有人接单。</view><button class="simple" bindtap="requests">查看相关请求</button></view>
     <view wx:for="{{sections}}" wx:key="key" class="card {{item.key==='risk'?'risk':item.key==='pending'?'warning':''}}">
@@ -33,7 +34,8 @@
         <button wx:if="{{entry.requestId}}" class="simple" data-id="{{entry.requestId}}" bindtap="openRequest">查看详情</button>
       </view>
     </view>
+    <view wx:if="{{role==='owner'}}" class="card"><view class="title">已发布服务计划 · 未来安排</view><view class="sub">与服务请求沟通日程分开。计划并非实际巡查、完工或费用授权。</view><view wx:if="{{planLoading}}" class="info">正在核对本院计划…</view><view wx:if="{{planError}}" class="error">暂无法核对本院计划：{{planError}}<button class="simple" bindtap="refresh">重新核对</button></view><view wx:if="{{!planLoading&&!planError&&!planItems.length}}" class="sub">暂无已登记的未来待执行计划，不代表现场正常。</view><view wx:if="{{planPausedCount}}" class="sub">另有 {{planPausedCount}} 项未来安排已暂停，不计入待执行。</view><view wx:for="{{planItems}}" wx:key="id" class="item"><view class="title">{{item.title}}</view><view>{{item.pointName}}</view><view class="sub">{{item.slot}} · {{item.statusText}}</view></view><view wx:if="{{planCount>planItems.length}}" class="sub">共 {{planCount}} 项，当前显示最近 {{planItems.length}} 项。</view></view>
     <view class="actions"><button class="secondary" bindtap="points">全部点位</button><button class="simple" bindtap="scan">扫一扫</button></view>
-    <view class="info">此版本支持基本院况、点位、服务请求安排、接手勘察、现状和委托的独立确认、访客文字公开管理。巡查、费用审批、照片、月报等功能待后续版本实现。</view>
+    <view class="info">此版本支持基本院况、点位、服务请求安排、接手勘察、现状和委托的独立确认、访客文字公开管理、本院配置与计划、入口标签核对。巡查、费用审批、照片、月报等功能待后续版本实现。</view>
   </block>
 </view>

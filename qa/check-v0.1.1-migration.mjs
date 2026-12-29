@@ -111,7 +111,7 @@ try{
   })
   await run('L-21a','迁移日志具有独立版本、唯一应用，外键完整',async()=>{
     const rows=app.db.prepare('SELECT * FROM schema_migrations ORDER BY version').all()
-    assert.deepEqual(rows.map(x=>x.version),JSON.parse(readFileSync(join(repo,'package.json'),'utf8')).version.startsWith('0.2.')?[1,2,3]:[1,2])
+    assert.deepEqual(rows.map(x=>x.version),JSON.parse(readFileSync(join(repo,'package.json'),'utf8')).version.startsWith('0.3.')?[1,2,3,4]:JSON.parse(readFileSync(join(repo,'package.json'),'utf8')).version.startsWith('0.2.')?[1,2,3]:[1,2])
     assert.equal(new Set(rows.map(x=>x.version)).size,rows.length)
     assert.ok(rows.every(x=>typeof x.checksum==='string'&&x.checksum.length>0))
     assert.deepEqual(app.db.prepare('PRAGMA foreign_key_check').all(),[])
@@ -130,7 +130,7 @@ try{
     const incompatible=join(tmp,'incompatible-test-copy.sqlite')
     copyFileSync(dbPath,incompatible)
     const db=new DatabaseSync(incompatible)
-    db.prepare('INSERT INTO schema_migrations(version,applied_at,checksum) VALUES(?,?,?)') .run(JSON.parse(readFileSync(join(repo,'package.json'),'utf8')).version.startsWith('0.2.')?4:999,'2030-01-01T00:00:00Z','unknown-test-version')
+    db.prepare('INSERT INTO schema_migrations(version,applied_at,checksum) VALUES(?,?,?)') .run(JSON.parse(readFileSync(join(repo,'package.json'),'utf8')).version.startsWith('0.3.')?5:JSON.parse(readFileSync(join(repo,'package.json'),'utf8')).version.startsWith('0.2.')?4:999,'2030-01-01T00:00:00Z','unknown-test-version')
     db.close()
     const before=sha(incompatible)
     assert.throws(()=>current({demo:true,dbPath:incompatible}),/schema migration/i)

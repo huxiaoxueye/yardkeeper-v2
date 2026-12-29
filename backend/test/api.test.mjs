@@ -35,7 +35,7 @@ const post=(login,body,yard='yard-a',role='owner')=>({...auth(login,yard,role),m
 function verifyError(r,status,code) {assert.equal(r.status,status);assert.equal(r.b.error.code,code)}
 test('demo defaults disabled and actual WeChat not configured',async t=>{
   const a=await running(t,{demo:false})
-  assert.deepEqual((await a.http('/api/health')).b,{ok:true,version:'0.2.0',demo:false,wechatConfigured:false})
+  assert.deepEqual((await a.http('/api/health')).b,{ok:true,version:'0.3.0',demo:false,wechatConfigured:false})
   verifyError(await a.http('/api/demo/identities'),404,'NOT_AVAILABLE')
   verifyError(await a.http('/api/demo/session',{method:'POST',body:{identityId:'demo-owner'}}),404,'NOT_AVAILABLE')
   verifyError(await a.http('/api/wechat/session',{method:'POST',body:{code:'not-a-real-wechat-code'}}),503,'WECHAT_NOT_CONFIGURED')
@@ -166,4 +166,32 @@ test('logout and mode mismatch preserve boundary',async t=>{
     assert.ok(again.db.prepare('SELECT code FROM scan_codes WHERE code=?').get(code))
     await again.close()
   }finally{rmSync(dir,{recursive:true,force:true})}
+})
+test('scan-origin owner request requires exact current code; historical retry is harmless; manual remains explicit',async t=>{
+ const a=await running(t),owner=await a.login('demo-owner'),manager=await a.login('demo-manager'),other=await a.login('demo-owner-other')
+ const p=(await a.http('/api/points',auth(owner))).b.points
+ const p1=p.find(x=>x.id==='point-a1'),p2=p.find(x=>x.id==='point-a2')
+ const body={title:'扫码请管家核对',description:'合成定位验证',pointId:p1.id,scanCode:p1.code,clientRequestId:'scan-001'}
+ verifyError(await a.http('/api/requests',post(owner,{...body,pointId:p2.id})),409,'SCAN_CONTEXT_INVALID')
+ verifyError(await a.http('/api/requests',post(owner,{...body,scanCode:owner.yards[0].code})),409,'SCAN_CONTEXT_INVALID')
+ const bpoint=(await a.http('/api/points',auth(other,'yard-b'))).b.points[0]
+ verifyError(await a.http('/api/requests',post(other,{...body,pointId:bpoint.id},'yard-b')),409,'SCAN_CONTEXT_INVALID')
+ const first=await a.http('/api/requests',post(owner,body))
+ assert.equal(first.status,201);assert.equal(first.b.request.authorization,false)
+ assert.equal(a.db.prepare('SELECT COUNT(*) n FROM requests').get().n,1)
+ // Stop the actual label through normal public API; not a DB-only deletion.
+ const stopped=await a.http('/api/labels/'+p1.code+'/mismatch',post(manager,{reason:'物理位置待核对',clientRequestId:'stop-001'},'yard-a','manager'))
+ assert.equal(stopped.status,201)
+ assert.equal((await a.http('/api/scan/'+p1.code,auth(owner))).status,404)
+ const same=await a.http('/api/requests',post(owner,body))
+ assert.equal(same.status,200);assert.equal(same.b.replayed,true);assert.equal(same.b.request.id,first.b.request.id)
+ verifyError(await a.http('/api/requests',post(owner,{...body,clientRequestId:'scan-002'})),409,'SCAN_CONTEXT_INVALID')
+ verifyError(await a.http('/api/requests',post(owner,{...body,scanCode:p2.code})),409,'IDEMPOTENCY_CONFLICT')
+ assert.equal(a.db.prepare('SELECT COUNT(*) n FROM requests').get().n,1)
+ // An explicitly newly selected manual point is still valid and is not labeled a scan.
+ const manual=await a.http('/api/requests',post(owner,{title:'手动选择点位',description:'重新核对',pointId:p1.id,clientRequestId:'manual-001'}))
+ assert.equal(manual.status,201)
+ assert.equal(a.db.prepare('SELECT COUNT(*) n FROM requests').get().n,2)
+ assert.match(a.db.prepare('SELECT reason FROM request_events WHERE request_id=?').get(first.b.request.id).reason,/扫码定位已核验/)
+ assert.match(a.db.prepare('SELECT reason FROM request_events WHERE request_id=?').get(manual.b.request.id).reason,/明确手工定位/)
 })

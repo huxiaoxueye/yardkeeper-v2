@@ -10,7 +10,7 @@
     <button class="secondary" bindtap="detail">查看本次请求详情</button>
   </view>
   <block wx:elif="{{!checking && !blocked}}">
-    <view wx:if="{{pointName}}" class="card tinted"><view class="label">已确认位置</view><view class="title">{{pointName}}</view></view>
+    <view class="card tinted"><view class="label">{{sourceText}}</view><view wx:if="{{pointName}}" class="title">{{pointName}}</view><button wx:if="{{!pending}}" class="simple" bindtap="mismatch">位置不符，停止登记</button></view>
     <view class="card">
       <view class="field"><view class="label">希望管家做什么</view><input value="{{title}}" maxlength="80" placeholder="例如：到访前清洁" disabled="{{pending||busy}}" data-field="title" bindinput="edit"/></view>
       <view class="field"><view class="label">补充说明（选填）</view><textarea value="{{description}}" maxlength="1000" auto-height="{{false}}" placeholder="说明希望处理的问题" disabled="{{pending||busy}}" data-field="description" bindinput="edit"/></view>

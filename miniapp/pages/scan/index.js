@@ -37,7 +37,7 @@ Page({
   request(){
     const r=this.data.result,s=getApp().session.snapshot()
     if(this.data.mismatch||!r||r.visibility!=='private'||!s.context||s.context.role!=='owner'||s.context.yardId!==r.yard.id)return
-    const base='/pages/request-edit/index?yardId='+encodeURIComponent(r.yard.id)
+    const base='/pages/request-edit/index?yardId='+encodeURIComponent(r.yard.id)+'&source=scan&scanCode='+encodeURIComponent(this.code)
     api.navigate(base+(r.point?'&pointId='+encodeURIComponent(r.point.id):''))
   },
   viewHome(){

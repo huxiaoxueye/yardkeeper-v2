@@ -82,7 +82,10 @@ async function scanPage(code){const p=newPage('pages/scan/index');await call(p,'
 try{
  await run('S3-UI01','14个原生小程序页面文件、路径和事件绑定均存在',async()=>{
    const manifest=JSON.parse(readFileSync(join(root,'app.json'),'utf8'))
-   assert.equal(manifest.pages.length,14)
+   const v=JSON.parse(readFileSync(join(root,'../package.json'),'utf8')).version
+   const expected=['entry','home','scan','points','requests','request-edit','contact','today','request-detail','onboarding-create','onboarding','handover','mandates','public-intros'].map(x=>'pages/'+x+'/index')
+   if(v.startsWith('0.2.'))assert.equal(manifest.pages.length,14)
+   assert.ok(expected.every(x=>manifest.pages.includes(x)))
    for(const route of manifest.pages){
      for(const ext of ['js','json','wxml'])assert.ok(existsSync(join(root,route+'.'+ext)),route+'.'+ext)
      const p=newPage(route),wxml=readFileSync(join(root,route+'.wxml'),'utf8')

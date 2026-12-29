@@ -5,6 +5,7 @@
   <view wx:if="{{!loading && !error && !points.length}}" class="card">本院尚未配置点位。</view>
   <view wx:for="{{points}}" wx:key="id" class="card">
     <view class="title">{{item.name}}</view><view class="sub">{{item.type}} · {{item.statusText}}</view>
-    <button data-id="{{item.id}}" class="secondary" bindtap="select">查看点位</button>
+    <button data-id="{{item.id}}" class="secondary" bindtap="select">查看点位入口</button>
+    <button wx:if="{{role==='owner'}}" data-id="{{item.id}}" class="simple" bindtap="manualRequest">明确手工选择此点位安排管家</button>
   </view>
 </view>

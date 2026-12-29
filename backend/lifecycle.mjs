@@ -1,3 +1,4 @@
+import {validateScanContext} from './planning.mjs'
 import { createHash, randomUUID } from 'node:crypto'
 import { managerCandidates, replyDeadline, tx } from './db.mjs'
 const now=()=>new Date().toISOString()
@@ -70,22 +71,25 @@ function saveReceipt(db,c,command,key,hash,row) {
   return {request,replayed:false}
 }
 export function createRequest(db,c,input,fail) {
-  const {title,description,pointId,clientId,desired}=input
+  const {title,description,pointId,clientId,desired,scanCode=null}=input
   if(c.role!=='owner')fail(403,'FORBIDDEN','仅当前业主身份可发起安排请求。')
   if(pointId&&!db.prepare('SELECT 1 FROM points WHERE yard_id=? AND id=?').get(c.yard.id,pointId))fail(400,'POINT_NOT_IN_YARD','点位不属于当前院落，请重新核对位置。')
-  const hash=digest([title,description,pointId,desired])
+  // Preserve historical unsourced command-key digests for genuine v0.1/0.2 replay.
+  const hash=digest(scanCode===null?[title,description,pointId,desired]:[title,description,pointId,desired,scanCode])
   const receipt=getReceipt(db,c,'request-create',clientId,hash,fail)
   if(receipt)return receipt
   const old=db.prepare('SELECT * FROM requests WHERE yard_id=? AND created_by=? AND client_request_id=?').get(c.yard.id,c.i.id,clientId)
   if(old) {
-    if(old.title!==title||old.description!==description||old.point_id!==pointId||old.desired_date!==desired)fail(409,'IDEMPOTENCY_CONFLICT','同一提交编号已对应其他内容，请查看原回执。')
+    if(scanCode!==null||old.title!==title||old.description!==description||old.point_id!==pointId||old.desired_date!==desired)fail(409,'IDEMPOTENCY_CONFLICT','同一提交编号已对应其他内容，请查看原回执。')
     // Original v0.1.0 did not store immutable receipts. Preserve its old key and capture the migrated record as first replay.
     return {...saveReceipt(db,c,'request-create',clientId,hash,old),replayed:true}
   }
+  // Only new writes need a currently active unchanged source code; exact authorized old receipt replay is harmless and creates no row.
+  if(scanCode!==null&&!validateScanContext(db,c.yard.id,pointId,scanCode))fail(409,'SCAN_CONTEXT_INVALID','扫码位置或标签状态已变化，请停止填写并重新核对。')
   const at=now(),id=randomUUID(),assigned=managerCandidates(db,c.yard.id,c.i.id,at)[0]?.id??null
   db.prepare('INSERT INTO requests(id,yard_id,created_by,point_id,title,description,client_request_id,desired_date,created_at,assigned_manager_id,reply_due_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(id,c.yard.id,c.i.id,pointId,title,description,clientId,desired,at,assigned,assigned?replyDeadline(at):null,at)
   const row=findRequest(db,c.yard.id,id)
-  event(db,{row,c,kind:'created',reason:assigned?'已分配现有有效责任管家；回复时限为本版本默认24小时，非实际服务合同承诺。':'暂无有效责任管家，请联系核对，不会自动授权或派工。',prevVersion:0,at,toDate:desired})
+  event(db,{row,c,kind:'created',reason:(scanCode!==null?'扫码定位已核验，不是实地证明。':'明确手工定位。')+(assigned?'已分配现有有效责任管家；回复时限为本版本默认24小时，非实际服务合同承诺。':'暂无有效责任管家，请联系核对，不会自动授权或派工。'),prevVersion:0,at,toDate:desired})
   return saveReceipt(db,c,'request-create',clientId,hash,row)
 }
 export function detail(db,c,id,fail) {

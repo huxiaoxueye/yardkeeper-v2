@@ -1,0 +1,33 @@
+<view class="screen">
+ <view class="eyebrow">{{yardName}} · 入口标签</view><view class="headline">标签清单</view>
+ <view class="card warning">当前仅为本地入口号与逻辑核对，不是真实微信小程序码、打印标签或现场回扫。扫码不能签到、不能完成巡查。贴错、丢失或实际点位不符时停止使用旧入口并核对。</view>
+ <view wx:if="{{loading}}" class="info">正在核对本院入口记录…</view><view wx:if="{{error}}" class="error">{{error}}</view><view wx:if="{{receipt}}" class="card tinted">{{receipt}}</view>
+ <block wx:if="{{!loading&&!blocked}}">
+  <view class="card">
+   <view class="title">本院总入口与点位入口</view>
+   <view wx:if="{{!labels.length}}" class="sub">暂无入口记录，请先完成接手和启用。</view>
+   <view wx:for="{{labels}}" wx:key="id" class="item">
+    <view class="title">{{item.pointName}}</view><view class="sub">标识短号：{{item.shortNo||'总入口'}}</view><view class="wrap">{{item.codeText}}</view>
+    <view class="sub">{{item.stateText}} · {{item.active?'入口启用':'已停止'}} · 未接入真实微信制码与打印</view>
+    <button class="secondary" data-id="{{item.id}}" bindtap="select" disabled="{{busy||pending}}">核对该入口</button>
+   </view>
+  </view>
+  <view wx:if="{{selected}}" class="card">
+   <view class="title">{{selected.pointName}}</view><view class="sub">预期短号：{{selected.shortNo||'总入口'}} · {{selected.stateText}}</view>
+   <view wx:if="{{selected.active}}" class="stack">
+    <button class="secondary" data-action="verify" bindtap="action" disabled="{{pending||busy}}">核对开发入口号</button>
+    <button class="secondary" data-action="mismatch" bindtap="action" disabled="{{pending||busy}}">位置不符，停止旧入口</button>
+    <button class="simple" data-action="disable" bindtap="action" disabled="{{pending||busy}}">丢失或停用旧入口</button>
+   </view>
+   <button wx:if="{{selected.state!=='reissued'}}" class="secondary" data-action="reissue" bindtap="action" disabled="{{pending||busy}}">更换入口号（旧号应停用）</button>
+   <block wx:if="{{decision}}">
+    <view wx:if="{{decision==='verify'}}" class="field"><view class="label">待核对的开发入口编号</view><input value="{{scannedCode}}" data-field="scannedCode" bindinput="edit" disabled="{{pending||busy}}" maxlength="128"/><view class="sub">核对只表示两个本地编号相符，不证明真实现场位置已验收。</view></view>
+    <view wx:else class="field"><view class="label">原因</view><textarea value="{{reason}}" data-field="reason" bindinput="edit" disabled="{{pending||busy}}" maxlength="500" placeholder="说明错贴、遗失、更换管理对象等具体原因"/></view>
+    <checkbox-group bindchange="confirm"><label><checkbox value="yes" checked="{{confirmed}}" disabled="{{pending||busy}}"/>确认选择的是上方院落及实际点位，理解此操作仅改变本地入口状态。</label></checkbox-group>
+    <button class="primary" bindtap="submit" disabled="{{!confirmed||pending||busy}}">确认提交该操作</button>
+   </block>
+  </view>
+ </block>
+ <button wx:if="{{pending&&!blocked}}" class="secondary" bindtap="retry" disabled="{{busy}}">按原编号重试</button>
+ <button class="simple" bindtap="refresh" disabled="{{busy}}">刷新标签记录</button><button class="simple" bindtap="home">返回院落</button>
+</view>

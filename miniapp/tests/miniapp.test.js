@@ -10,12 +10,12 @@ const {prepare,receiptOk}=require('../utils/submission')
 const fixture={token:'synthetic-session',identity:{id:'a',name:'Test'},yards:[{id:'y1',name:'一院',roles:['owner','manager'],code:'ABC'},{id:'y2',name:'二院',roles:['owner']}]}
 test('每个页面均为原生四项文件的 JS/WXML/JSON/WXSS 可选全局样式，事件均有定义',()=>{
  const app=JSON.parse(fs.readFileSync(path.join(root,'app.json')))
- assert.equal(app.pages.length,14)
+ assert.equal(app.pages.length,17)
  for(const page of app.pages){
   const js=fs.readFileSync(path.join(root,page+'.js'),'utf8'),xml=fs.readFileSync(path.join(root,page+'.wxml'),'utf8')
   new vm.Script(js)
   JSON.parse(fs.readFileSync(path.join(root,page+'.json'),'utf8'))
-  const common=page.startsWith('pages/onboarding')||['pages/handover/index','pages/mandates/index','pages/public-intros/index'].includes(page)?fs.readFileSync(path.join(root,'utils/v02-page.js'),'utf8'):''
+  const common=page.startsWith('pages/onboarding')||['pages/handover/index','pages/mandates/index','pages/public-intros/index'].includes(page)?fs.readFileSync(path.join(root,'utils/v02-page.js'),'utf8'):['pages/service-config/index','pages/labels/index','pages/plans/index'].includes(page)?fs.readFileSync(path.join(root,'utils/v03-planning-page.js'),'utf8'):''
   const events=[...xml.matchAll(/bind(?:tap|input|change)="([\w]+)"/g)].map(m=>m[1])
   for(const method of events)assert.match(js+'\n'+common,new RegExp('\\b'+method+'\\s*\\('),page+': '+method)
   assert.ok(xml.includes('<view'),page)

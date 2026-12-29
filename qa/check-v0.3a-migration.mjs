@@ -1,0 +1,193 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, rmSync, copyFileSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { pathToFileURL,fileURLToPath } from 'node:url'
+import { createHash } from 'node:crypto'
+import { DatabaseSync } from 'node:sqlite'
+import { createApp as current } from '../backend/server.mjs'
+
+const repo=fileURLToPath(new URL('../',import.meta.url))
+const legacyCommit='85874e85ebcca165094a3fb2863fdaf6dbe27948'
+const tmp=mkdtempSync(join(tmpdir(),'yk-v2-real-migration-'))
+const old=join(tmp,'legacy-source'),dbPath=join(tmp,'legacy-created.sqlite'),oldBackup=join(tmp,'before-candidate.sqlite')
+mkdirSync(old)
+let server, app, base
+let pass=0, fail=0
+const cases=[]
+async function run(id,detail,fn){
+  try{await fn();pass++;cases.push({id,detail,state:'PASS'})}
+  catch(e){fail++;cases.push({id,detail,state:'FAIL',error:e.message})}
+}
+async function listen(createApp){
+  app=createApp({demo:true,dbPath});server=app.server
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)})
+  base='http://127.0.0.1:'+server.address().port
+}
+async function close(){if(app){await app.close();app=null}}
+async function req(path,{token,role,yard,method='GET',body}={}){
+  const headers={}
+  if(token)headers.Authorization='Bearer '+token
+  if(role)headers['X-Role']=role
+  if(yard)headers['X-Yard-Id']=yard
+  if(body!==undefined){headers['Content-Type']='application/json';body=JSON.stringify(body)}
+  const r=await fetch(base+path,{method,headers,body,signal:AbortSignal.timeout(5000)})
+  return {status:r.status,data:await r.json()}
+}
+function ok(r,status=200){assert.equal(r.status,status,JSON.stringify(r.data));return r.data}
+const sha=p=>createHash('sha256').update(readFileSync(p)).digest('hex')
+let owner,manager,guest,ownerOther,ctx,otherCtx,pt,oldCode,oldData,oldContact,oldYards,oldPoints,oldPublic,oldRequest,newRequest,preHash,oldEvents,oldSchedule,onboardSample
+const requestBody={title:'QA archived v0.2.0 历史请求',description:'旧版真实接口创建合成记录',clientRequestId:'qa-legacy-request',desiredDate:'2030-03-17',pointId:'point-a1'}
+const contactBody={body:'QA archived v0.2.0 历史留言',clientRequestId:'qa-legacy-contact'}
+const login=async id=>ok(await req('/api/demo/session',{method:'POST',body:{identityId:id}}),201)
+try{
+  await run('L-20a','从精确 v0.2.0 Git tag 导出源码而非手造旧库',async()=>{
+    const currentTag=execFileSync('git',['-C',repo,'rev-list','-n','1','v0.2.0'],{encoding:'utf8'}).trim()
+    assert.equal(currentTag,legacyCommit)
+    const tarball=execFileSync('git',['-C',repo,'archive','--format=tar',legacyCommit,'backend'],{maxBuffer:32*1024*1024})
+    execFileSync('tar',['-xf','-','-C',old],{input:tarball})
+    const version=JSON.parse(readFileSync(join(old,'backend','package.json'),'utf8')).version
+    assert.equal(version,'0.2.0')
+  })
+  const legacy=await import(pathToFileURL(join(old,'backend','server.mjs')).href)
+  await listen(legacy.createApp)
+  await run('L-20b','旧 tag 实际 HTTP 创建历史请求和留言，同时读取随机码与身份',async()=>{
+    assert.equal(ok(await req('/api/health')).version,'0.2.0')
+    owner=await login('demo-owner');manager=await login('demo-manager');guest=await login('demo-visitor');ownerOther=await login('demo-owner-other')
+    ctx={token:owner.token,role:'owner',yard:owner.yards[0].id}
+    otherCtx={token:ownerOther.token,role:'owner',yard:ownerOther.yards[0].id}
+    oldYards=ok(await req('/api/yards',{token:manager.token})).yards
+    oldPoints=ok(await req('/api/points',ctx)).points
+    pt=oldPoints.find(p=>p.id===requestBody.pointId)
+    oldCode=pt.code
+    oldPublic=ok(await req('/api/scan/'+oldCode))
+    oldData=ok(await req('/api/requests',{...ctx,method:'POST',body:requestBody}),201)
+    oldRequest=oldData.request
+    const reply=ok(await req('/api/requests/'+oldRequest.id+'/reply',{token:manager.token,role:'manager',yard:ctx.yard,method:'POST',body:{action:'accept',date:requestBody.desiredDate,clientRequestId:'qa-old-v011-reply',expectedVersion:oldRequest.version}}),200)
+    oldRequest=ok(await req('/api/requests/'+reply.request.id,ctx)).request
+    oldEvents=ok(await req('/api/requests/'+oldRequest.id,ctx)).events
+    oldSchedule=app.db.prepare('SELECT * FROM request_schedules WHERE request_id=?').get(oldRequest.id)
+    assert.equal(oldRequest.status,'accepted');assert.equal(oldSchedule.scheduled_date,requestBody.desiredDate)
+    oldContact=ok(await req('/api/contact',{...ctx,method:'POST',body:contactBody}),201).message
+    const second=ok(await req('/api/requests',{...otherCtx,method:'POST',body:{...requestBody,pointId:'point-b1',clientRequestId:'qa-legacy-other'}}),201)
+    assert.equal(second.request.authorization,false)
+    assert.equal(ok(await req('/api/requests',ctx)).requests.length,1)
+    assert.equal(ok(await req('/api/requests',otherCtx)).requests.length,1)
+  })
+  await run('S4-M03','旧 v0.2 tag 实际 HTTP 建院、现状及委托分别确认、启用后独立发布和扫码',async()=>{
+    const post=async(path,c,body)=>ok(await req(path,{...c,method:'POST',body:{clientRequestId:'qa-migration-'+Math.random().toString(36).slice(2),...body}}),201)
+    const made=await post('/api/onboarding',{token:manager.token,role:'manager'},{name:'QA v0.2 archived active yard',ownerId:owner.identity.id})
+    const yard=made.yard.id,mc={token:manager.token,role:'manager',yard},oc={token:owner.token,role:'owner',yard}
+    const z=(await post('/api/zones',mc,{name:'QA 分区'})).zone
+    const p=(await post('/api/points',mc,{zoneId:z.id,name:'QA 私有历史点位',type:'garden',shortNo:'P01'})).point
+    let h=(await post('/api/handover',mc,{items:[{pointId:p.id,kind:'existing-damage',note:'QA 合成既有损坏'}]})).version
+    h=(await post('/api/handover/'+h.id+'/submit',mc,{})).version
+    h=(await post('/api/handover/'+h.id+'/confirm',oc,{})).version
+    let m=(await post('/api/mandates',mc,{effectiveFrom:'2020-01-01',effectiveTo:'2099-01-01',items:[{pointId:p.id,serviceCode:'weekly-inspection',scopeDescription:'QA 原委托巡查',pricingKind:'included',frequency:'每周一次',feeLimitMinor:100,acceptanceMode:'manager'}]})).version
+    m=(await post('/api/mandates/'+m.id+'/submit',mc,{})).version
+    m=(await post('/api/mandates/'+m.id+'/confirm',oc,{})).version
+    const active=await post('/api/onboarding/activate',mc,{})
+    assert.equal(active.onboarding.authorizationEffective,true)
+    const yardRow=ok(await req('/api/yards',{token:manager.token})).yards.find(x=>x.id===yard)
+    const pt=ok(await req('/api/points',mc)).points.find(x=>x.id===p.id)
+    await post('/api/public-settings',oc,{enabled:true})
+    let pub=(await post('/api/public-intros',oc,{pointId:p.id,title:'QA 独立公开旧介绍',summary:'QA 公开旧文字'})).version
+    pub=(await post('/api/public-intros/'+pub.id+'/preview',oc,{})).version
+    pub=(await post('/api/public-intros/'+pub.id+'/publish',oc,{privacyConfirmed:true})).version
+    const scanned=ok(await req('/api/scan/'+pt.code))
+    assert.equal(scanned.visibility,'public');assert.equal(scanned.title,pub.title)
+    onboardSample={yard,mc,oc,h,m,p,pt,yardRow,pub,scanned,overview:active.onboarding}
+  })
+  await close()
+  copyFileSync(dbPath,oldBackup)
+  preHash=sha(oldBackup)
+  await listen(current)
+  await run('L-20c','新版实际升级旧文件，旧 token/身份/随机码保留',async()=>{
+    assert.equal(ok(await req('/api/health')).version,JSON.parse(readFileSync(join(repo,'package.json'),'utf8')).version)
+    assert.deepEqual(ok(await req('/api/me',{token:owner.token})).identity,owner.identity)
+    const newYards=ok(await req('/api/yards',{token:manager.token})).yards
+    assert.deepEqual(newYards.filter(x=>oldYards.some(y=>y.id===x.id)),oldYards);assert.ok(newYards.some(x=>x.id===onboardSample.yard))
+    for(const p of oldPoints){
+      const actual=ok(await req('/api/points',ctx)).points.find(x=>x.id===p.id)
+      for(const [k,v] of Object.entries(p))assert.deepEqual(actual[k],v)
+    }
+    assert.deepEqual(ok(await req('/api/scan/'+oldCode)),oldPublic)
+    const privateData=ok(await req('/api/scan/'+oldCode,ctx));assert.equal(privateData.point.id,pt.id)
+  })
+  await run('L-20d','旧请求、原编号、日期、作者、内容、非授权状态持久保存',async()=>{
+    const requests=ok(await req('/api/requests',ctx)).requests
+    assert.equal(requests.length,1);newRequest=requests[0]
+    for(const [k,v] of Object.entries(oldRequest))if(k!=='allowedActions')assert.deepEqual(newRequest[k],v, k)
+    assert.deepEqual(newRequest.allowedActions,oldRequest.allowedActions);assert.equal(newRequest.status,'accepted')
+    assert.equal(newRequest.authorization,false)
+    assert.ok(Number.isInteger(newRequest.version)&&newRequest.version>=1)
+    assert.equal(newRequest.scheduledDate,requestBody.desiredDate);assert.deepEqual(ok(await req('/api/requests/'+oldRequest.id,ctx)).events,oldEvents);assert.deepEqual(app.db.prepare('SELECT * FROM request_schedules WHERE request_id=?').get(oldRequest.id),oldSchedule)
+  })
+  await run('L-20e','旧留言原回执、文本和其他院记录不混入',async()=>{
+    const msgs=ok(await req('/api/contact',ctx)).messages
+    assert.deepEqual(msgs,[oldContact])
+    assert.equal(ok(await req('/api/contact',otherCtx)).messages.length,0)
+    const otherRequests=ok(await req('/api/requests',otherCtx)).requests
+    assert.equal(otherRequests.length,1)
+    assert.notEqual(otherRequests[0].id,oldRequest.id)
+    assert.equal(otherRequests[0].pointId,'point-b1')
+  })
+  await run('L-20f','旧提交编号重放返回原请求和留言编号，不多写',async()=>{
+    const a=ok(await req('/api/requests',{...ctx,method:'POST',body:requestBody}));assert.equal(a.replayed,true);assert.equal(a.request.id,oldRequest.id)
+    const b=ok(await req('/api/contact',{...ctx,method:'POST',body:contactBody}));assert.equal(b.replayed,true);assert.equal(b.message.id,oldContact.id)
+    assert.equal(ok(await req('/api/requests',ctx)).requests.length,1);assert.equal(ok(await req('/api/contact',ctx)).messages.length,1)
+  })
+  await run('L-21a','迁移日志具有独立版本、唯一应用，外键完整',async()=>{
+    const rows=app.db.prepare('SELECT * FROM schema_migrations ORDER BY version').all()
+    assert.deepEqual(rows.map(x=>x.version),JSON.parse(readFileSync(join(repo,'package.json'),'utf8')).version.startsWith('0.3.')?[1,2,3,4]:[1,2,3])
+    assert.equal(new Set(rows.map(x=>x.version)).size,rows.length)
+    assert.ok(rows.every(x=>typeof x.checksum==='string'&&x.checksum.length>0))
+    assert.deepEqual(app.db.prepare('PRAGMA foreign_key_check').all(),[])
+  })
+  await run('S4-M04','新 schema4 保留旧授权、事实、公开版本与目标码，配置未自动生成',async()=>{
+    const x=onboardSample
+    assert.deepEqual(ok(await req('/api/onboarding',x.oc)).onboarding,x.overview)
+    assert.deepEqual(ok(await req('/api/handover',x.oc)).versions.find(v=>v.id===x.h.id),x.h)
+    assert.deepEqual(ok(await req('/api/mandates',x.oc)).versions.find(v=>v.id===x.m.id),x.m)
+    assert.deepEqual(ok(await req('/api/public-intros',x.oc)).versions.find(v=>v.id===x.pub.id),x.pub)
+    assert.deepEqual(ok(await req('/api/scan/'+x.pt.code)),x.scanned)
+    const pt=ok(await req('/api/points',x.mc)).points.find(p=>p.id===x.p.id)
+    assert.equal(pt.code,x.pt.code)
+    assert.equal(ok(await req('/api/configs',x.mc)).configs.length,0)
+    assert.ok(ok(await req('/api/labels',x.mc)).labels.some(l=>l.code===x.pt.code&&l.state==='pending-check'&&l.physicalVerification===false))
+    assert.equal(ok(await req('/api/tasks',x.mc)).occurrences.length,0)
+  })
+  const firstMigrations=app.db.prepare('SELECT * FROM schema_migrations ORDER BY version').all()
+  await close();await listen(current)
+  await run('L-21b','重启不重复迁移、重复日程、不改已有记录；冷备摘要不变',async()=>{
+    assert.deepEqual(app.db.prepare('SELECT * FROM schema_migrations ORDER BY version').all(),firstMigrations)
+    const r=ok(await req('/api/requests',ctx)).requests
+    assert.equal(r.length,1);assert.deepEqual(r[0],newRequest)
+    assert.equal(ok(await req('/api/contact',ctx)).messages.length,1)
+    assert.equal(sha(oldBackup),preHash)
+  })
+  await close()
+  await run('S3-M09','真实 v0.2.0 旧版打开 schema 4 副本失败，不改字节',async()=>{
+    const copy=join(tmp,'candidate-v03a-copy.sqlite')
+    copyFileSync(dbPath,copy);const before=sha(copy)
+    assert.throws(()=>legacy.createApp({demo:true,dbPath:copy}),/schema migration/i)
+    assert.equal(sha(copy),before)
+  })
+  await run('L-21c','未来未知 schema 冷副本启动被拒，字节保持不变',async()=>{
+    const incompatible=join(tmp,'incompatible-test-copy.sqlite')
+    copyFileSync(dbPath,incompatible)
+    const db=new DatabaseSync(incompatible)
+    db.prepare('INSERT INTO schema_migrations(version,applied_at,checksum) VALUES(?,?,?)').run(JSON.parse(readFileSync(join(repo,'package.json'),'utf8')).version.startsWith('0.3.')?5:4,'2030-01-01T00:00:00Z','unknown-test-version')
+    db.close()
+    const before=sha(incompatible)
+    assert.throws(()=>current({demo:true,dbPath:incompatible}),/schema migration/i)
+    assert.equal(sha(incompatible),before)
+  })
+}catch(e){fail++;cases.push({id:'SETUP',detail:'旧源码或迁移启动/生命周期前提异常',state:'FAIL',error:e.message})}
+finally{
+  try{await close()}finally{rmSync(tmp,{recursive:true,force:true})}
+}
+for(const c of cases)console.log(JSON.stringify(c))
+console.log(JSON.stringify({summary:{passed:pass,failed:fail,total:cases.length},legacyCommit,environment:{node:process.version,scope:'exact tagged v0.2.0 HTTP-generated synthetic fixture → candidate migration'}}))
+process.exitCode=fail?1:0

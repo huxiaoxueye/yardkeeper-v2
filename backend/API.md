@@ -1,4 +1,4 @@
-# 院管家 V2 v0.2.0 API（本地演示；非微信联调）
+# 院管家 V2 v0.3.0 API（本地演示；非微信联调）
 
 - Node.js 24+，SQLite 单实例；演示数据库与非演示数据库严格分离。
 - 所有响应为 JSON，成功返回对应对象，失败 `{error:{code,message}}`；`Cache-Control: no-store`。
@@ -18,7 +18,7 @@
 | GET /api/home | `{yard:{id,name},role,risks:[],pending:[],recentResults:[],nextArrangements:[],todos:[],requestCount,message,needsAssignmentCount}` |
 | GET /api/points | `{yardId,points:[{id,yardId,name,type,code,status,zoneId,shortNo}]}`；状态未知时明确未记录 |
 | GET /api/requests | `{requests:[{id,title,description,pointId,status,createdAt,createdBy,authorization:false,desiredDate}]}` |
-| POST /api/requests | owner，`{title,description,pointId?,clientRequestId,desiredDate?}`；`{request,replayed}`；请求不是授权。同一院落+创建人+提交编号同内容返回原回执，不同内容 409。 |
+| POST /api/requests | owner，`{title,description,pointId?,clientRequestId,desiredDate?,scanCode?}`；`{request,replayed}`；请求不是授权。同一院落+创建人+提交编号同内容返回原回执，不同内容 409。 |
 | GET /api/contact | `{messages:[{id,body,createdAt,createdBy}]}`；当前角色可见本院对话 |
 | POST /api/contact | `{body,clientRequestId}`；`{message,replayed}`；留言不是授权、不产生工单或收费。 |
 | GET /api/scan/:code | 有本院有效成员且已明确本院及角色 `{visibility:"private",yard:{id,name},point:null|{id,name,type,status}}`；合法成员上下文不符时 `{visibility:"select-context",yard:{id,name},roles:[...]}`，前端应请用户确认切换院/授权角色后重试；无本院有效成员且明确已发布 `{visibility:"public",title,summary}`；未知、停用、未发布统一 404（不泄露点位存在性）。 |
@@ -85,6 +85,33 @@
 
 schema_migrations 版本 3 与 onboarding 子迁移检查摘要同事务写入；保留旧 v0.1.1 请求/事件/日程/回执/码/身份/留言原行。仅明确合成 demo 已发布快照迁移；未记录的实际数据不推断为交接或委托已确认，非 demo 旧公开状态默认关闭。旧版本拒绝新版 DB，回退必须恢复独立冷备。需按实际发布版本核对 schema_migrations 1,2,3 与外键检查。
 
+## v0.3.0 配置、标签与计划（0.3a）
+
+本版本只形成管理规则、随机内部定位码、预览确认后的计划发生项，不实施现场观察、不产生假签到、完工、验收、收费或工单。须有效现状/委托确认和启用；只有套餐内 included 事项可排频次，另报价、未授权、excluded 不派工。频次明确 daily/weekly/monthly/once 或对应明确中文（日/周/月/一次），未知约定先人工核对。上海业务时区：YYYY-MM-DD、HH:mm，当前和历史时段不创建新的计划。
+
+所有规划接口均返回顶层 yardId，config/preview/label/plan/occurrence 私有对象也返回 yardId。所有写均须有效本院 manager、带 clientRequestId，重复同键同内容只返原回执 200，不同内容409；新写201。预览和实际发布再次核对权限、期限、负责人和冲突。
+
+| 方法、路径 | 请求和返回 |
+|---|---|
+| GET /api/configs | {configs:[{id,pointId,serviceCode,mandateVersionId,revision,enabled,frequency,photoRule,problemOptions,readingRule,assigneeId,backupId}],eligibleServices,managers,authorizationEffective}；manager |
+| GET /api/config-templates | {templates:[{id,label,photoRule,problemOptions,readingRule}]}；仅规则模板 |
+| POST /api/configs | {pointId,serviceCode,frequency?,photoRule?,problemOptions?,readingRule?:(label,unit),assigneeId,backupId?,enabled,templateId?,clientRequestId} -> {config,replayed}；photoRule none/required-on-abnormal/always，未结任务禁止覆盖旧配置 |
+| GET /api/labels | {labels:[{id,code,pointId,shortNo,state,active,previousId,verifiedAt,verifiedBy,reason,wechatCodeConfigured:false,physicalVerification:false}],wechatCodeConfigured:false,printConfigured:false,physicalVerification:false}；仅 manager，无读取副作用 |
+| POST /api/labels/:id/verify | {scannedCode,clientRequestId} -> {label,replayed}；仅 demo 码值核对，非实际贴码验收 |
+| POST /api/labels/:id/mismatch 或 disable | {reason,clientRequestId} -> {label,replayed}；旧码停用，保留历史 |
+| POST /api/labels/:id/reissue | {reason,clientRequestId} -> {label,previousLabel,replayed}；旧码停用、新随机20字符，待核对 |
+| POST /api/plans/preview | {configId,dates:['YYYY-MM-DD'],time:'HH:mm',assigneeId?,backupId?,clientRequestId} -> {preview:{id,configId,occurrences,counts,conflicts,assigneeId,backupId},replayed}；明确1–100日期 |
+| POST /api/plans/:id/publish | {clientRequestId} -> {plan,occurrences,counts,replayed}；再次校权、检查周期和重复，重复不增加任务 |
+| GET /api/plans | {plans,occurrences}，计划 draft/published/paused，读取 owner/manager |
+| GET /api/tasks | {occurrences:[{id,planId,configId,pointId,serviceCode,originSlot,slot,date,time,assigneeId,backupId,state,version}]}；当前阶段只写 scheduled/paused |
+| GET /api/plans/:id/pause-preview 或 resume-preview | {plan,affected,counts,previewToken}；只包含可变更的未来未开始发生项 |
+| POST /api/plans/:id/pause 或 resume | {reason,previewToken,clientRequestId} -> {plan,occurrences,counts,replayed}；预览 token 变化须重新核对；逾期/历史不补造、不删除 |
+| POST /api/tasks/:id/reschedule | {date,time,expectedVersion,reason,clientRequestId} -> {occurrence,replayed}；版本检查、保留原始时段，检查授权周期重复 |
+
+扫码来源的业主安排请求必须在正文带原 `scanCode`；服务器在事务内核对院、点位（总码对应无点位）、码值和当前停用/位置不符状态。失效码新写返回 409 SCAN_CONTEXT_INVALID，不能自动换为手工绕过。同键同内容且仍有当前院/角色权限只返回已保存历史回执，不创建新请求，即使旧码后来停用；变更码或内容同键冲突。明确手工选点可以不传 scanCode，旧未带码的真实历史提交兼容。
+
+规划 schema4 与校验摘要独立迁移，保留 schema1–3 的院、人员、请求、码、现状、委托和公开介绍；无真实新任务由迁移自动生成。先使用冷备隔离升级，未知更高 schema 拒绝启动，旧版不可直接打开新版库。
+
 ## 版本边界
 
-真实微信身份绑定、真实小程序码、会话卡片、订阅及消息模板、正式域名仍未配置。站内待办为真实本地请求状态而非送达微信通知。当前接手现状仅文字结构化记录，真实签认、钥匙/门禁实物交接、照片原件和现场验收后续；暂不支持配置计划、现场巡查事实、问题工单、报价、验收、实际付款或结算月报。授权状态用于后续业务检查，不可代替次数、有效期、额度、额外收费审批和派工事务。公开访客状态只验证源站不缓存，微信实机、缓存与分享卡需真实平台验证。所有演示都使用合成身份/合成院落，不代替业务责任人签认，也不部署到公网。
+真实微信身份绑定、真实小程序码、会话卡片、订阅及消息模板、正式域名仍未配置。站内待办为真实本地请求状态而非送达微信通知。当前接手现状仍仅文字结构化记录，真实签认、钥匙/门禁实物交接、照片原件和现场验收后续；已支持本地配置及未来计划管理，但暂不支持现场巡查事实、问题工单、报价、验收、实际付款或结算月报。授权状态用于后续业务检查，不可代替次数、有效期、额度、额外收费审批和派工事务。公开访客状态只验证源站不缓存，微信实机、缓存与分享卡需真实平台验证。所有演示都使用合成身份/合成院落，不代替业务责任人签认，也不部署到公网。

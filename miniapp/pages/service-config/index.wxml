@@ -1,0 +1,33 @@
+<view class="screen">
+ <view class="eyebrow">{{yardName}} · 计划准备</view><view class="headline">本院服务配置</view>
+ <view class="card warning">只列当前本院已确认委托的管理事项，配置不能扩大服务范围、收费上限或频次；另行报价项目须先获授权。此处不会记录任何现场完成。</view>
+ <view wx:if="{{loading}}" class="info">正在核对本院有效委托…</view><view wx:if="{{error}}" class="error">{{error}}</view><view wx:if="{{receipt}}" class="card tinted">{{receipt}}</view>
+ <block wx:if="{{!loading&&!blocked}}">
+  <view class="card"><view class="title">委托范围内可配置事项</view><view wx:if="{{!eligible.length}}" class="sub">暂无可配置的有效委托；先完成接手与委托。</view>
+   <view wx:for="{{eligible}}" wx:key="key" class="item"><view>{{item.title}}</view><view class="sub">{{item.scopeDescription}} · {{item.frequency}} · {{item.pricingKind==='included'?'套餐包含':item.pricingKind==='quoted'?'另行报价':'不管理'}}</view></view>
+  </view>
+  <view wx:if="{{eligible.length}}" class="card">
+   <view class="field"><view class="label">服务和实际点位</view><picker range="{{eligible}}" range-key="title" bindchange="chooseService" disabled="{{busy||pending}}"><view class="card">{{selection||'请选择'}}</view></picker></view>
+   <block wx:if="{{selectedService}}">
+    <view class="sub">原委托频次：{{selectedService.frequency}}；按原约定执行，不自动扩频。</view>
+    <view wx:if="{{selectedService.pricingKind!=='included'||selectedService.planningEligible!==true}}" class="warning card">此项不可直接启用排期。未识别或不明确的频次须先核对正式委托，不自动猜测。</view>
+    <block wx:else>
+     <view wx:if="{{templates.length}}" class="field"><view class="label">规则模板（选填，只复制检查规则）</view><picker range="{{templates}}" range-key="label" bindchange="chooseTemplate" disabled="{{busy||pending}}"><view class="card">{{templateName||'选择模板'}}</view></picker><view class="sub">不复制其他院的人员、价格、照片、审批额度或入口码。</view></view><view class="field"><view class="label">照片规则（实际采集待后续联调）</view><button wx:for="{{photoRules}}" wx:key="id" data-id="{{item.id}}" bindtap="choosePhoto" disabled="{{busy||pending}}" class="{{photoRule===item.id?'primary':'secondary'}}">{{item.name}}</button></view>
+     <view class="field"><view class="label">常见问题选项（每行一项）</view><textarea value="{{problemText}}" data-field="problemText" bindinput="edit" maxlength="1000" disabled="{{busy||pending}}" placeholder="例如：接头漏水；不要预选任何状态"/></view>
+     <view class="field"><view class="label">可选读数名称和单位</view><input value="{{readLabel}}" data-field="readLabel" bindinput="edit" maxlength="40" disabled="{{busy||pending}}" placeholder="例如：水位"/><input value="{{readUnit}}" data-field="readUnit" bindinput="edit" maxlength="20" disabled="{{busy||pending}}" placeholder="例如：厘米"/></view>
+     <view class="field"><view class="label">负责人</view><picker range="{{managers}}" range-key="name" bindchange="chooseManager" disabled="{{busy||pending}}"><view class="card">{{assigneeName||'请选择'}}</view></picker></view>
+     <view class="field"><view class="label">替补（选填）</view><picker range="{{managers}}" range-key="name" bindchange="chooseBackup" disabled="{{busy||pending}}"><view class="card">{{backupName||'请选择'}}</view></picker><button wx:if="{{backupId}}" class="simple" bindtap="clearBackup" disabled="{{busy||pending}}">清空替补</button></view>
+     <checkbox-group bindchange="confirm"><label><checkbox value="yes" checked="{{confirmed}}" disabled="{{busy||pending}}"/>确认上述配置不扩大本院委托；未来安排另行预览发布。</label></checkbox-group>
+     <button class="primary" bindtap="save" disabled="{{!confirmed||busy||pending}}">保存配置</button>
+    </block>
+    <view wx:if="{{existingConfig&&existingConfig.enabled}}" class="card warning"><view class="title">停用本服务配置</view><view class="sub">未结安排存在时后端拒绝改写；不自动取消历史或正在处理事项。</view><checkbox-group bindchange="disableConfirm"><label><checkbox value="disable" checked="{{disableConfirmed}}" disabled="{{pending||busy}}"/>明确停用此配置</label></checkbox-group><button class="secondary" bindtap="disable" disabled="{{!disableConfirmed||pending||busy}}">停用配置</button></view>
+   </block>
+  </view>
+  <view class="card"><view class="title">已登记配置</view><view wx:if="{{!configs.length}}" class="sub">未配置。</view>
+    <view wx:for="{{configs}}" wx:key="id" class="item"><view>{{item.pointName}} · {{item.serviceCode}}</view><view class="sub">{{item.enabled?'已启用配置':'未启用'}} · {{item.frequency}} · {{item.photoText}}</view><view class="sub">负责人：{{item.assigneeName}} / 替补：{{item.backupName}}</view></view>
+  </view>
+  <button class="primary" bindtap="toPlans" disabled="{{pending||busy}}">制定巡查计划</button>
+ </block>
+ <button wx:if="{{pending&&!blocked}}" class="secondary" bindtap="retry" disabled="{{busy}}">按原编号重试</button>
+ <button class="simple" bindtap="refresh" disabled="{{busy}}">刷新本院资料</button><button class="simple" bindtap="home">返回院落</button>
+</view>

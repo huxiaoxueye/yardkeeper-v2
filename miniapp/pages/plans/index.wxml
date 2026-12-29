@@ -1,0 +1,50 @@
+<view class="screen">
+ <view class="eyebrow">{{yardName}} · 巡查计划</view><view class="headline">计划与安排</view>
+ <view class="card warning">所列的是计划，不是到场、签到或完工证明；不会自动派发未授权收费工作、不会自动天气派工。超出合同范围的安排必须另行处理。</view>
+ <view wx:if="{{loading}}" class="info">正在读取当前本院配置及计划…</view><view wx:if="{{error}}" class="error">{{error}}</view><view wx:if="{{receipt}}" class="card tinted">{{receipt}}</view>
+ <block wx:if="{{!loading&&!blocked}}">
+  <view class="card"><view class="title">制定一次或一组明确日期</view>
+   <view wx:if="{{!configs.length}}" class="sub">暂无已启用服务配置。请先核对有效委托并配置。</view>
+   <block wx:else>
+    <view class="field"><view class="label">已配置服务与点位</view><picker range="{{configs}}" range-key="title" bindchange="chooseConfig" disabled="{{pending||busy}}"><view class="card">{{configTitle||'请选择'}}</view></picker></view>
+    <view class="field"><view class="label">增加业务日期</view><picker mode="date" value="{{chosenDate}}" bindchange="chooseDate" disabled="{{pending||busy}}"><view class="card">{{chosenDate||'选择业务日期'}}</view></picker><button class="secondary" bindtap="addDate" disabled="{{pending||busy}}">加入本次预览</button></view>
+    <view wx:for="{{dates}}" wx:key="*this" class="row"><view>{{item}}</view><button class="simple" data-date="{{item}}" bindtap="removeDate" disabled="{{busy||pending}}">移除</button></view>
+    <view class="field"><view class="label">计划时间（北京时间）</view><picker mode="time" value="{{time}}" bindchange="chooseTime" disabled="{{pending||busy}}"><view class="card">{{time||'请选择'}}</view></picker></view>
+    <button class="primary" bindtap="previewPlan" disabled="{{pending||busy}}">预览发生次数及冲突</button>
+   </block>
+  </view>
+  <view wx:if="{{preview}}" class="card tinted">
+    <view class="title">服务端预览 · 尚未发布</view><view>{{preview.pointTitle}} · {{preview.assigneeName}}</view><view>申请日期 {{preview.requestedCount}} 次，返回安排 {{preview.occurrences.length}} 项</view>
+    <view wx:for="{{preview.counts}}" wx:key="key" class="sub">{{item.label}}：{{item.value}}</view>
+    <view wx:for="{{preview.occurrences}}" wx:key="dateText" class="item">{{item.dateText}} {{item.timeText}} · {{preview.pointTitle}} · {{item.status==='new'?'拟新增':'已有任务，不重复派发'}}</view>
+    <view wx:for="{{preview.conflicts}}" wx:key="*this" class="error">{{item}}</view>
+    <view wx:if="{{!preview.newCount&&!preview.conflicts.length}}" class="sub">全部已有安排，无需再次发布，不重复派发。</view><checkbox-group wx:if="{{!preview.conflicts.length&&preview.newCount}}" bindchange="confirmPreview"><label><checkbox value="yes" checked="{{previewConfirmed}}" disabled="{{busy||pending}}"/>核对实际点位、发生日期和服务授权范围，明确发布。</label></checkbox-group>
+    <button class="primary" bindtap="publish" disabled="{{busy||pending||preview.conflicts.length||!previewConfirmed||!preview.newCount}}">发布本次预览</button>
+  </view>
+  <view class="card"><view class="title">已发布计划</view><view wx:if="{{!plans.length}}" class="sub">暂无计划。</view>
+   <view wx:for="{{plans}}" wx:key="id" class="item"><view>{{item.title}} · {{item.stateText}}</view>
+    <button wx:if="{{item.status==='active'||item.state==='active'||item.state==='published'||item.status==='published'}}" class="secondary" data-id="{{item.id}}" data-action="pause" bindtap="changePlan" disabled="{{pending||busy}}">预览暂停影响</button>
+    <button wx:if="{{item.status==='paused'||item.state==='paused'}}" class="secondary" data-id="{{item.id}}" data-action="resume" bindtap="changePlan" disabled="{{pending||busy}}">预览恢复影响</button>
+   </view>
+  </view>
+  <view class="card"><view class="title">实际安排任务</view><view wx:if="{{!occurrences.length}}" class="sub">暂无任务安排，不表示已完成巡查。</view>
+   <view wx:for="{{occurrences}}" wx:key="id" class="item"><view>{{item.title}} · {{item.dateText}} {{item.timeText}}</view><view class="sub">{{item.statusText}} · {{item.assigneeName}}</view>
+    <button wx:if="{{item.canReschedule}}" class="secondary" data-id="{{item.id}}" bindtap="changeTask" disabled="{{pending||busy}}">单次改期</button>
+   </view>
+  </view>
+  <view wx:if="{{editing}}" class="card warning">
+    <view class="title">核对{{editing.action==='reschedule'?'单次改期':editing.action==='pause'?'暂停':'恢复'}} · {{editing.title}}</view>
+    <view class="sub">服务器预览的相关安排 {{editing.affected.length}} 项。{{editing.action==='reschedule'?'仅修改指定一项':'保留不变 '+editing.retained+' 项'}}。提交时按预览编号重新核对，历史、在办及其他安排不应被改写。</view>
+    <view wx:for="{{editing.affected}}" wx:key="id" class="item">{{item.dateText}} {{item.timeText}} · {{item.statusText}}</view>
+    <block wx:if="{{editing.action==='reschedule'}}">
+     <picker mode="date" value="{{editDate}}" bindchange="changeDate" disabled="{{pending||busy}}"><view class="card">新日期：{{editDate}}</view></picker>
+     <picker mode="time" value="{{editTime}}" bindchange="changeTime" disabled="{{pending||busy}}"><view class="card">新时间：{{editTime}}</view></picker>
+    </block>
+    <textarea value="{{reason}}" data-field="reason" bindinput="edit" disabled="{{pending||busy}}" maxlength="500" placeholder="写明变更理由"/>
+    <checkbox-group bindchange="confirmChange"><label><checkbox value="yes" checked="{{changeConfirmed}}" disabled="{{busy||pending}}"/>已核对影响范围，仅改变对应安排，不代表服务已经完成。</label></checkbox-group>
+    <button class="primary" bindtap="submitChange" disabled="{{!changeConfirmed||busy||pending}}">确认变更</button><button class="simple" bindtap="cancelChange" disabled="{{pending||busy}}">取消</button>
+  </view>
+ </block>
+ <button wx:if="{{pending&&!blocked}}" class="secondary" bindtap="retry" disabled="{{busy}}">按原编号重试</button>
+ <button class="simple" bindtap="refresh" disabled="{{busy}}">刷新当前安排</button><button class="simple" bindtap="home">返回院落</button>
+</view>

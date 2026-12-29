@@ -48,7 +48,7 @@ function harness(role,extra={}){
 }
 test('5个新增原生页面已正式登记，JS/JSON 可解析，WXML 事件可定位',()=>{
  const app=JSON.parse(fs.readFileSync(path.join(root,'app.json')))
- assert.equal(app.pages.length,14)
+ assert.equal(app.pages.length,17)
  for(const n of pages){
   const folder=path.join(root,'pages',n)
   const js=fs.readFileSync(path.join(folder,'index.js'),'utf8'),common=fs.readFileSync(path.join(root,'utils/v02-page.js'),'utf8'),xml=fs.readFileSync(path.join(folder,'index.wxml'),'utf8')

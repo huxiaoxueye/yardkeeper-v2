@@ -1,3 +1,4 @@
+import {dispatchPlanning} from './planning.mjs'
 import {dispatchOnboarding,readPublicIntro} from './onboarding.mjs'
 import { createServer } from 'node:http'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
@@ -6,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { openDb, tx, managerCandidates } from './db.mjs'
 import { createRequest, listRequests, detail, parseCommand, command, today } from './lifecycle.mjs'
 
-const VERSION='0.2.0'
+const VERSION='0.3.0'
 const roles = new Set(['owner','manager'])
 const now=()=>new Date().toISOString()
 const digest=t=>createHash('sha256').update(t,'utf8').digest('hex')
@@ -120,6 +121,7 @@ function home(db,c) {
 async function dispatch(db,demo,req,res) {
   const method=req.method
   const path=new URL(req.url,'http://localhost').pathname
+  if(await dispatchPlanning(db,demo,req,res,{context,json,send,fail}))return
   if(await dispatchOnboarding(db,demo,req,res,{identity,context,json,send,fail}))return
   if(path==='/api/health'&&method==='GET')return send(res,200,{ok:true,version:VERSION,demo,wechatConfigured:false})
   if(path==='/api/wechat/session'&&method==='POST') {req.resume();fail(503,'WECHAT_NOT_CONFIGURED','真实微信登录和身份绑定尚未配置；不能以演示替代。')}
@@ -182,13 +184,14 @@ async function dispatch(db,demo,req,res) {
   if(path==='/api/requests'&&method==='POST') {
     let c=context(db,req)
     if(c.role!=='owner'){req.resume();fail(403,'FORBIDDEN','仅当前业主身份可发起安排请求。')}
-    const o=bodyObject(await json(req),['title','description','pointId','clientRequestId','desiredDate'])
+    const o=bodyObject(await json(req),['title','description','pointId','clientRequestId','desiredDate','scanCode'])
     const title=string(o.title,'事项',100)
     const description=string(o.description,'说明',2000,{empty:true,optional:true})??''
     const pointId=string(o.pointId,'点位',100,{optional:true})
     const clientId=string(o.clientRequestId,'提交编号',100)
     const desired=dateOrNull(o.desiredDate)
-    const result=tx(db,()=>createRequest(db,context(db,req),{title,description,pointId,clientId,desired},fail))
+    const scanCode=string(o.scanCode,'扫码编号',100,{optional:true})
+    const result=tx(db,()=>createRequest(db,context(db,req),{title,description,pointId,clientId,desired,scanCode},fail))
     return send(res,result.replayed?200:201,result)
   }
   if(path==='/api/contact'&&method==='GET') {

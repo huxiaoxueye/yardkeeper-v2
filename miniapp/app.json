@@ -13,7 +13,10 @@
     "pages/onboarding/index",
     "pages/handover/index",
     "pages/mandates/index",
-    "pages/public-intros/index"
+    "pages/public-intros/index",
+    "pages/service-config/index",
+    "pages/labels/index",
+    "pages/plans/index"
   ],
   "window": {
     "navigationBarTitleText": "院管家",
