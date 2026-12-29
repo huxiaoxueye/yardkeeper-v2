@@ -1,3 +1,4 @@
+import {intentSQL,intentChecksum,verifyIntents} from './intent-schema.mjs'
 import {applyEvidence,verifyEvidence,EVIDENCE_CHECKSUM} from './handover-evidence.mjs'
 import {CUSTODY_CHECKSUM,applyCustodyMigration,verifyCustodyMigration} from './custody.mjs'
 import {ISSUE_RESOLUTION_CHECKSUM,applyIssueResolutionMigration,verifyIssueResolutionMigration} from './issue-resolution.mjs'
@@ -133,10 +134,10 @@ CREATE TABLE command_receipts(
 );
 `
 const sha=s=>createHash('sha256').update(s).digest('hex')
-const checks=[null,sha('yardkeeper-v2-v0.1.0-baseline'),sha(LIFE_SQL),ONBOARDING_SCHEMA_CHECKSUM,PLANNING_SCHEMA_CHECKSUM,OBSERVATION_SCHEMA_CHECKSUM,WORKORDER_SCHEMA_CHECKSUM,REPORT_SCHEMA_CHECKSUM,ISSUE_RESOLUTION_CHECKSUM,CUSTODY_CHECKSUM,EVIDENCE_CHECKSUM]
+const checks=[null,sha('yardkeeper-v2-v0.1.0-baseline'),sha(LIFE_SQL),ONBOARDING_SCHEMA_CHECKSUM,PLANNING_SCHEMA_CHECKSUM,OBSERVATION_SCHEMA_CHECKSUM,WORKORDER_SCHEMA_CHECKSUM,REPORT_SCHEMA_CHECKSUM,ISSUE_RESOLUTION_CHECKSUM,CUSTODY_CHECKSUM,EVIDENCE_CHECKSUM,intentChecksum]
 function checkMigrations(db) {
   const rows=db.prepare('SELECT version,checksum FROM schema_migrations ORDER BY version').all()
-  if(rows.some((r,i)=>r.version!==i+1||r.checksum!==checks[r.version])||rows.length>10)
+  if(rows.some((r,i)=>r.version!==i+1||r.checksum!==checks[r.version])||rows.length>11)
     throw new Error('Unsupported or inconsistent schema migration. Do not overwrite existing data.')
   if(rows.length>=3)verifyOnboardingMigration(db)
   if(rows.length>=4)verifyPlanningMigration(db)
@@ -146,6 +147,7 @@ function checkMigrations(db) {
   if(rows.length>=8)verifyIssueResolutionMigration(db)
   if(rows.length>=9)verifyCustodyMigration(db)
   if(rows.length>=10)verifyEvidence(db)
+  if(rows.length>=11)verifyIntents(db)
   return rows.length
 }
 export function managerCandidates(db,yardId,exclude=null,at=new Date().toISOString()) {
@@ -185,6 +187,7 @@ function migrate(db,demo) {
   if(n<=7){applyIssueResolutionMigration(db);log.run(8,at,checks[8])}
   if(n<=8){applyCustodyMigration(db);log.run(9,at,checks[9])}
   if(n<=9){applyEvidence(db);log.run(10,at,checks[10])}
+  if(n<=10){db.exec(intentSQL);verifyIntents(db);log.run(11,at,checks[11])}
 }
 function seed(db) {
   const ins=db.prepare('INSERT INTO identities VALUES (?,?)')

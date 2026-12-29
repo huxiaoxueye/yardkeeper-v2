@@ -188,6 +188,107 @@ try{
   await pick('demo-owner-other','owner','yard-b');await call(p,'onShow')
   assert.equal(p.data.blocked,true);assert.equal(p.data.selected,null);assert.deepEqual(p.data.reports,[])
  })
+ await run('MI-UI01','台账进入意向，金额不默认，显式提交与异人阅核，迟到响应清空',async()=>{
+  await pick('demo-owner','owner')
+  const ledger=newPage('pages/mandate-lifecycle/index')
+  await call(ledger,'onLoad',{yardId});await call(ledger,'onShow');await call(ledger,'intents')
+  assert.equal(routes.at(-1),'/pages/mandate-intents/index?yardId='+yardId)
+  const loadIntent=async()=>{
+   const p=newPage('pages/mandate-intents/index')
+   await call(p,'onLoad',{yardId});await call(p,'onShow');assert.ok(p.data.base,p.data.error)
+   return p
+  }
+  const a=await loadIntent()
+  await call(a,'edit',data({kind:'renew'}))
+  assert.equal(a.data.form.p.items[0].amountMinor,'')
+  for(const [key,v] of Object.entries({effectiveDate:day(41),endDate:day(91),reason:'合成续约'}))await call(a,'input',data({key},v))
+  dropPath='/api/mandate-intents'
+  await call(a,'save');assert.ok(a.data.error);assert.ok(a.data.form)
+  const first=posts.at(-1).body.clientRequestId
+  await call(a,'save');assert.equal(a.data.error,'')
+  assert.equal(posts.at(-1).body.clientRequestId,first);assert.equal(a.data.list.length,1)
+  const {id,state,revisions}=a.data.list[0]
+  assert.equal(state,'draft');assert.equal(revisions[0].proposal.items[0].amountMinor,null)
+  const n=posts.length
+  await call(a,'choose',data({id,action:'submit'}));assert.equal(posts.length,n)
+  await call(a,'save');assert.equal(a.data.list[0].state,'submitted')
+  await pick('demo-manager')
+  await call(a,'onShow');assert.equal(a.data.base,null);assert.deepEqual(a.data.list,[])
+  const b=await loadIntent()
+  assert.equal(b.data.list[0].state,'submitted')
+  await call(b,'choose',data({id,action:'review'}));await call(b,'cancel')
+  await call(b,'save');assert.equal(b.data.list[0].state,'submitted')
+  await call(b,'choose',data({id,action:'review'}));await call(b,'save')
+  assert.equal(b.data.list[0].state,'reviewed')
+  releaseHold=null;holdPath='/api/mandate-intents'
+  const late=b.refresh()
+  try{
+   for(let i=0;i<200&&!releaseHold;i++)await new Promise(r=>setTimeout(r,5))
+   assert.ok(releaseHold);app.session.select('yard-a','manager')
+  }finally{releaseHold?.();await late;await idle()}
+  assert.equal(b.data.base,null);assert.deepEqual(b.data.list,[])
+  await call(b,'onHide');assert.equal(b.data.prompt,null)
+ })
+
+ await run('MI-UI02','未确认回执时不得以同一表单修改理由再生成第二个意向',async()=>{
+  await pick('demo-owner','owner')
+  const p=newPage('pages/mandate-intents/index')
+  await call(p,'onLoad',{yardId});await call(p,'onShow')
+  const before=p.data.list.length
+  await call(p,'edit',data({kind:'change'}));for(const [key,v] of Object.entries({effectiveDate:day(1),endDate:day(91),reason:'QA 原稿待核'}))await call(p,'input',data({key},v))
+  dropPath='/api/mandate-intents';await call(p,'save');assert.ok(p.data.error)
+  const first=posts.at(-1).body
+  await call(p,'input',data({key:'reason'},'QA 修改同一稿'))
+  await call(p,'save')
+  const second=posts.at(-1).body
+  const read=await O('/api/mandate-intents')
+  assert.deepEqual(second,first,'unconfirmed save must retry exact original body and key')
+  assert.ok(read.intents.some(x=>x.revisions[0].proposal.reason==='QA 原稿待核'));assert.ok(!read.intents.some(x=>x.revisions[0].proposal.reason==='QA 修改同一稿'))
+  assert.equal(read.intents.length,before+1,'unknown receipt should not mint a second draft when same form changes')
+ })
+ await run('MI-UI03','未知回执锁定编辑、取消及其他操作，重复断网仍仅重发原请求',async()=>{
+  await pick('demo-owner','owner')
+  const p=newPage('pages/mandate-intents/index'),path='/api/mandate-intents'
+  await call(p,'onLoad',{yardId});await call(p,'onShow')
+  const before=p.data.list.length
+  await call(p,'edit',data({kind:'renew'}))
+  for(const [key,v] of Object.entries({effectiveDate:day(1),endDate:day(90),reason:'合成锁定'}))await call(p,'input',data({key},v))
+  failBefore=path;await call(p,'save');assert.equal(p.data.unknown,true)
+  const first=structuredClone(posts.at(-1).body),n=posts.length
+  await call(p,'cancel');await call(p,'edit',data({kind:'terminate'}))
+  await call(p,'choose',data({id:p.data.list[0].id,action:'close'}))
+  await call(p,'input',data({key:'reason'},'另一稿'));await call(p,'refresh')
+  assert.equal(posts.length,n);assert.equal(p.data.form.p.reason,'合成锁定');assert.equal(p.data.prompt,null)
+  dropPath=path;await call(p,'sendOriginal');assert.equal(p.data.unknown,true)
+  assert.deepEqual(posts.at(-1).body,first)
+  await call(p,'sendOriginal');assert.equal(p.data.unknown,false)
+  assert.deepEqual(posts.at(-1).body,first);assert.equal(p.data.list.length,before+1)
+  assert.equal(p.data.list[0].revisions[0].proposal.reason,'合成锁定')
+ })
+ await run('MI-UI04','离开清空未知请求，返回先读回，读取失败禁止新建，其他身份不复用编号',async()=>{
+  await pick('demo-owner','owner')
+  const p=newPage('pages/mandate-intents/index'),path='/api/mandate-intents'
+  await call(p,'onLoad',{yardId});await call(p,'onShow')
+  const before=p.data.list.length
+  await call(p,'edit',data({kind:'change'}))
+  await call(p,'save');assert.ok(p.data.error);assert.equal(p.data.unknown,false)
+  for(const [key,v] of Object.entries({effectiveDate:day(1),endDate:day(90),reason:'合成离开'}))await call(p,'input',data({key},v))
+  dropPath=path;await call(p,'save');assert.equal(p.data.unknown,true)
+  const n=posts.length,first=posts.at(-1).body.clientRequestId
+  await call(p,'onHide');assert.equal(p.retry,null);assert.equal(p.data.form,null);assert.deepEqual(p.data.list,[])
+  failBefore=path;await call(p,'onShow');assert.ok(p.data.error)
+  await call(p,'edit',data({kind:'renew'}));assert.equal(p.data.form,null)
+  await call(p,'onShow');assert.equal(p.data.list.length,before+1)
+  assert.equal(p.data.list[0].revisions[0].proposal.reason,'合成离开');assert.equal(posts.length,n)
+  await pick('demo-manager')
+  const m=newPage('pages/mandate-intents/index')
+  await call(m,'onLoad',{yardId});await call(m,'onShow')
+  assert.ok(!JSON.stringify(m.data).includes('合成离开'))
+  await call(m,'edit',data({kind:'change'}))
+  for(const [key,v] of Object.entries({effectiveDate:day(1),endDate:day(90),reason:'合成另人'}))await call(m,'input',data({key},v))
+  await call(m,'save');assert.equal(m.data.error,'')
+  assert.notEqual(posts.at(-1).body.clientRequestId,first)
+ })
  await run('LC-UI02','管家只读页面刷新时撤权清空，无修改请求',async()=>{
   await pick('demo-manager')
   const n=posts.length,p=newPage('pages/mandate-lifecycle/index')

@@ -1,4 +1,4 @@
-# 院管家 V2 v0.6.2 API（本地演示；非微信联调）
+# 院管家 V2 v0.6.3 API（本地演示；非微信联调）
 
 - Node.js 24+，SQLite 单实例；演示数据库与非演示数据库严格分离。
 - 所有响应为 JSON，成功返回对应对象，失败 `{error:{code,message}}`；`Cache-Control: no-store`。
@@ -279,3 +279,16 @@ GET /api/mandates 的 versions 原样保留。并列返回 frequencyReviews，�
 - GET /api/mandate-lifecycle/impact 可传单个 date（YYYY-MM-DD，默认上海今天，不接受过去日期）。额外返回 impact，其中包含排程、未结请求和问题、工单原始费用、交接记录、指定成员、标签和已发布报告版数。标签仅管理方可见。金额字段 Minor 以分计。
 
 核对日仅用于区分未来安排，不模拟未来权限。页面应在重新进入或切院后重新读取。
+
+## v0.6.3 委托意向
+
+沿用选院和身份头。GET /api/mandate-intents 返回 yardId、actor、role、today、base 和 intents。仅本院指定且仍有对应角色的双方可查。没有有效基准时 base 为空，历史仅查阅。对方只看到已提交修订。GET 不写阅核记录。
+
+POST 同一路径，JSON。所有命令必须携带 action、clientRequestId、baseDigest（GET 返回的 base.digest）。除 create 外另传 id、version、revision、digest，后两项取自当前修订。基准或版本过期返回 409。重试须保持原键与内容，服务端先复核当前权限和依据。回执表示当时操作结果，当前状态重新 GET。
+
+- create、revise 携带 proposal。kind 为 change、renew 或 terminate，同一意向不可换类。effectiveDate 为拟生效日，按上海日历填写 YYYY-MM-DD，reason 是理由。
+- 变更和续约的 endDate 为拟结束日。items 按原项目顺序逐项提供 pointId、serviceCode、scope、frequency、amountMinor。金额为非负安全整数分，未知明确传 null。handback 和 unresolved 传 null。
+- 终止以拟生效日为拟停服边界，endDate 传 null，items 为空数组。handback 和 unresolved 必须明确写拟交还安排和未结事项，未知须写明待核实。
+- 发起人 submit、另一人 review 均须显式传 acknowledged 为 true。对方 return 传 reason，发起人 revise 后须重新提交阅核。withdraw 撤回未完成意向，close 关闭双方已阅意向。均不执行变更或授权。
+
+schema 11 新增意向主表、不可变修订和操作回执表。先停服并备份，在独立目录恢复后再升级。旧程序不能打开升级库。回退只能使用另存的升级前备份，备份之后的意向变更不会在旧库出现。

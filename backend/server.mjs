@@ -1,3 +1,4 @@
+import {intents} from './mandate-intents.mjs'
 import {homeMandate,readLedger} from './mandate-lifecycle.mjs'
 import {dispatchIssueResolution} from './issue-resolution.mjs'
 import {dispatchReports} from './report.mjs'
@@ -14,7 +15,7 @@ import { pathToFileURL } from 'node:url'
 import { openDb, tx, managerCandidates } from './db.mjs'
 import { createRequest, listRequests, detail, parseCommand, command, today } from './lifecycle.mjs'
 
-const VERSION='0.6.2'
+const VERSION='0.6.3'
 const roles = new Set(['owner','manager'])
 const workDependencies=()=>({serviceAuthorization,serviceScope,createAttachmentStore,decodeAttachmentBase64,validators:process.env.YK_ENABLE_JPEG==='1'?{...defaultMediaValidators,'image/jpeg':createPillowJpegValidator()}:defaultMediaValidators})
 const now=()=>new Date().toISOString()
@@ -131,6 +132,12 @@ function home(db,c) {
 async function dispatch(db,demo,req,res) {
   const method=req.method
   const path=new URL(req.url,'http://localhost').pathname
+  if(path==='/api/mandate-intents'){
+    if(!['GET','POST'].includes(method)){req.resume();fail(405,'METHOD','仅可查阅或提交意向。')}
+    if(new URL(req.url,'http://localhost').search)fail(400,'INVALID_INPUT','意向仅限当前选院。')
+    const body=method==='POST'?await json(req,131072):null
+    return send(res,200,tx(db,()=>intents(db,req,body,{context,fail})))
+  }
   if(path==='/api/mandate-lifecycle'||path==='/api/mandate-lifecycle/impact'){
     if(method!=='GET'){req.resume();fail(405,'READ_ONLY','台账仅供查阅。')}
     return send(res,200,readLedger(db,req,{context,fail,deps:workDependencies()},path.endsWith('/impact')))

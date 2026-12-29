@@ -8,6 +8,7 @@ Page({
   this.expected=this.session.snapshot()
   this.yard=q.yardId
  },
+ intents(){if(this.data.result&&this.session.isCurrent(this.expected))api.navigate('/pages/mandate-intents/index?yardId='+encodeURIComponent(this.yard))},
  onShow(){return this.refresh()},
  onHide(){this.seq=(this.seq||0)+1;this.setData({result:null,date:'',yardName:'',error:'',loading:false})},
  onUnload(){this.onHide()},

@@ -1,0 +1,49 @@
+<view class="screen">
+ <view class="headline">委托意向 · 未生效</view>
+ <view class="card warning">仅供双方核对，须另行联系签署。不会改变原委托、停服、交还实物、撤权或扣款。金额不代表应付。</view>
+ <view wx:if="{{loading}}" class="info">正在核对，请稍候…</view>
+ <button wx:elif="{{unknown}}" bindtap="sendOriginal">重试原请求 · 保持原编号和内容</button>
+ <button wx:else bindtap="refresh">重新核对</button>
+ <view wx:if="{{error}}" class="error">{{error}}</view>
+ <block wx:if="{{!unknown && !loading}}">
+ <block wx:if="{{base}}">
+  <view class="title">当前依据与影响</view>
+  <view wx:for="{{summary}}" wx:key="*this">{{item}}</view>
+  <button data-kind="change" bindtap="edit">拟变更</button>
+  <button data-kind="renew" bindtap="edit">拟续约</button>
+  <button data-kind="terminate" bindtap="edit">拟终止</button>
+ </block>
+ <view wx:elif="{{!loading && !error}}">当前无法新建或阅核，请联系指定双方核对委托与权限。</view>
+ <view wx:if="{{form}}" class="card">
+  <view class="title">{{form.title}}草稿 · 请逐项核对</view>
+  <input placeholder="拟生效日 YYYY-MM-DD" data-key="effectiveDate" value="{{form.p.effectiveDate}}" bindinput="input"/>
+  <input wx:if="{{form.p.kind!=='terminate'}}" placeholder="拟结束日 YYYY-MM-DD" data-key="endDate" value="{{form.p.endDate}}" bindinput="input"/>
+  <input placeholder="理由" data-key="reason" value="{{form.p.reason}}" bindinput="input"/>
+  <block wx:for="{{form.p.items}}">
+   <view>{{base.pointNames[item.pointId]}} / {{item.serviceCode}}</view>
+   <input placeholder="拟议范围" data-index="{{index}}" data-key="scope" value="{{item.scope}}" bindinput="input"/>
+   <input placeholder="拟议次数或频次" data-index="{{index}}" data-key="frequency" value="{{item.frequency}}" bindinput="input"/>
+   <input placeholder="拟议金额（分），未知留空，零填 0" data-index="{{index}}" data-key="amountMinor" value="{{item.amountMinor}}" bindinput="input"/>
+  </block>
+  <block wx:if="{{form.p.kind==='terminate'}}">
+   <input placeholder="拟交还安排，待定请写明" data-key="handback" value="{{form.p.handback}}" bindinput="input"/>
+   <input placeholder="未结事项，未知请写明" data-key="unresolved" value="{{form.p.unresolved}}" bindinput="input"/>
+  </block>
+  <button bindtap="save" disabled="{{loading}}">仅保存本人草稿</button><button bindtap="cancel">取消编辑</button>
+ </view>
+ <view class="card" wx:for="{{list}}" wx:key="id" wx:for-item="row">
+  <view class="title">{{row.title}} · {{row.mine?'我发起':'对方发起'}}</view>
+  <view wx:if="{{row.stale}}">依据变化或已过期，仅供查阅，请重新核对。</view>
+  <view wx:for="{{row.records}}" wx:key="revision" wx:for-item="record">
+   <view class="title">第 {{record.revision}} 次修订</view>
+   <view wx:for="{{record.lines}}" wx:key="*this">{{item}}</view>
+  </view>
+  <button wx:for="{{row.buttons}}" wx:key="key" data-id="{{row.id}}" data-action="{{item.key}}" bindtap="choose">{{item.label}}</button>
+  <view wx:if="{{prompt && prompt.id===row.id}}" class="warning">
+   <view>仅针对最新第 {{row.records[0].revision}} 版，阅核不等于签署。</view>
+   <input wx:if="{{prompt.action==='return'}}" data-key="reply" placeholder="退回原因" bindinput="input"/>
+   <button disabled="{{loading}}" bindtap="save">确认 · {{prompt.label}}</button><button bindtap="cancel">取消</button>
+  </view>
+ </view>
+ </block>
+</view>

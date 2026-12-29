@@ -1,3 +1,4 @@
+import {intentCases} from './intent-cases.mjs'
 import assert from 'node:assert/strict'
 import {createHash,randomUUID} from 'node:crypto'
 import {deflateSync} from 'node:zlib'
@@ -151,6 +152,28 @@ try{
  const rec=ok(await act('reconcile',book.rec,mc,book.id)).receipt
  const pending=await make((await source()).issue)
  await quote(scope,extra,undefined,pending.id)
+ await intentCases({run,mc,oc,y,dual,ctx,login,get,post,ok,deny,day,snapshot,db,advance:n=>{instant+=n}})
+
+ await run('MI-NEW01','未提交最新修订不泄露摘要、事件、理由、版本或编号给对方',async()=>{
+  const path='/api/mandate-intents',readIntent=async c=>ok(await get(path,c)),send=async(c,b)=>ok(await post(path,c,b))
+  const base=(await readIntent(y.mc)).base,proposal={kind:'terminate',effectiveDate:day(1),endDate:null,reason:'QA 已提交原内容',items:[],handback:'QA 原交还事项',unresolved:'QA 原未结事项'}
+  const make=(r,action,f={})=>({id:r.id,revision:r.revision,version:r.version,digest:r.digest,baseDigest:base.digest,action,...f})
+  const draft=await send(y.mc,{action:'create',baseDigest:base.digest,proposal})
+  assert.ok(!(await readIntent(y.oc)).intents.some(x=>x.id===draft.id))
+  const sent=await send(y.mc,make(draft,'submit',{acknowledged:true}))
+  const ret=await send(y.oc,make(sent,'return',{reason:'QA 重新核对'}))
+  const old=(await readIntent(y.oc)).intents.find(x=>x.id===draft.id)
+  const revised=await send(y.mc,make(ret,'revise',{proposal:{...proposal,reason:'QA 尚未提交的私有修订'}}))
+  const visible=(await readIntent(y.oc)).intents.find(x=>x.id===draft.id)
+  assert.deepEqual(visible,old);assert.ok(!JSON.stringify(visible).includes(revised.digest));assert.ok(!JSON.stringify(visible).includes('QA 尚未提交的私有修订'))
+  deny(await post(path,y.oc,make(revised,'review',{acknowledged:true})),403)
+  const next=await send(y.mc,make(revised,'submit',{acknowledged:true}));const seen=await send(y.oc,make(next,'review',{acknowledged:true}))
+  assert.equal(seen.state,'reviewed')
+  const reread=(await readIntent(y.oc)).intents.find(x=>x.id===draft.id)
+  assert.equal(reread.revisions.length,2);assert.equal(reread.revisions[0].requiresSeparateSignature,true)
+  assert.equal(reread.revisions[0].proposal.reason,'QA 尚未提交的私有修订')
+ })
+
  await run('LC03','最后有效秒仍可执行，未结、待审报价与交接原件计数，所有表不变',async()=>{
   instant=RealDate.parse('2030-09-30T15:59:59Z')
   const before=snapshot()

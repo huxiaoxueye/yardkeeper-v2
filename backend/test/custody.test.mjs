@@ -78,7 +78,7 @@ test('actual prior schema8 API confirmed handover and authorization survive sche
  ok(await m('/api/mandates/'+md.id+'/submit'));ok(await o('/api/mandates/'+md.id+'/confirm'));ok(await m('/api/onboarding/activate'))
  const old=a.app.db.prepare('SELECT * FROM handover_versions WHERE id=?').get(hand.id)
  assert.equal(a.app.db.prepare('SELECT max(version) AS n FROM schema_migrations').get().n,8);await a.close();a=null
- b=await launch(createApp,{demo:true,dbPath});assert.equal(b.app.db.prepare('SELECT max(version) AS n FROM schema_migrations').get().n,10)
+ b=await launch(createApp,{demo:true,dbPath});assert.equal(b.app.db.prepare('SELECT max(version) AS n FROM schema_migrations').get().n,11)
  const owner=await b.login('demo-owner'),manager=await b.login('demo-manager')
  const list=ok(await b.req('/api/handover',owner,yard,'owner'),200)
  assert.equal(list.versions[0].id,hand.id);assert.equal(list.versions[0].custodyDeclaration,null);assert.equal(list.versions[0].contentRevision,0);assert.deepEqual(list.versions[0].custody,[])

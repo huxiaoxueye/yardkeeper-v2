@@ -10,7 +10,7 @@ const {prepare,receiptOk}=require('../utils/submission')
 const fixture={token:'synthetic-session',identity:{id:'a',name:'Test'},yards:[{id:'y1',name:'一院',roles:['owner','manager'],code:'ABC'},{id:'y2',name:'二院',roles:['owner']}]}
 test('每个页面均为原生四项文件的 JS/WXML/JSON/WXSS 可选全局样式，事件均有定义',()=>{
  const app=JSON.parse(fs.readFileSync(path.join(root,'app.json')))
- assert.equal(app.pages.length,24)
+ assert.equal(app.pages.length,25)
  for(const page of app.pages){
   const js=fs.readFileSync(path.join(root,page+'.js'),'utf8'),xml=fs.readFileSync(path.join(root,page+'.wxml'),'utf8')
   new vm.Script(js)

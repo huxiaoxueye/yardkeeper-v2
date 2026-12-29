@@ -7,6 +7,7 @@
  <view wx:if="{{loading}}" class="info">正在核对本院资料…</view>
  <view wx:if="{{error}}" class="error">{{error}}</view>
  <block wx:if="{{result}}">
+  <button class="secondary" bindtap="intents">委托意向 · 未生效</button>
   <view class="card warning">
    <view class="title">{{result.summary.title}}</view>
    <view>{{result.current}}</view>

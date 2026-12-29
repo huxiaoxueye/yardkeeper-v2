@@ -4,7 +4,7 @@ import {realpathSync} from 'node:fs'
 import {basename,dirname} from 'node:path'
 import {tmpdir} from 'node:os'
 
-// Test-only extension of an EMPTY schema-10 fixture. No migration or live adapter.
+// Test-only extension of an EMPTY schema-11 fixture. No migration or live adapter.
 const schema=`
 CREATE TABLE pf_fixture(marker TEXT PRIMARY KEY CHECK(marker='synthetic-v1'));
 INSERT INTO pf_fixture VALUES('synthetic-v1');
@@ -56,7 +56,7 @@ const random=()=>randomBytes(32).toString('base64url')
 const sha=v=>createHash('sha256').update(v).digest('hex')
 const synthetic=v=>typeof v==='string'&&/^syn-[A-Za-z0-9_-]{1,100}$/.test(v)
 // This component accepts only a temporary test-process database with the exact expected core schema.
-const FIXTURE_SCHEMA=10
+const FIXTURE_SCHEMA=11
 function fixtureScope(db){
  if(!process.env.NODE_TEST_CONTEXT||!db)disabled()
  let file

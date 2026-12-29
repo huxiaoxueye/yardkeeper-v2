@@ -68,7 +68,7 @@ async function setup(x,{legacy=false,frequency='共2次',feeLimitMinor=40000,mod
 }
 test('H01 actual v0.3b issue/source uploaded photo, role lists and private order source; duplicates rejected',async t=>{
  const x=await launch(t),s=await setup(x),src=await s.newIssue()
- const mem=x.db.prepare('SELECT * FROM schema_migrations ORDER BY version').all();assert.equal(mem.at(-1).version,10)
+ const mem=x.db.prepare('SELECT * FROM schema_migrations ORDER BY version').all();assert.equal(mem.at(-1).version,11)
  const l=ok(await s.get('/api/work-orders'));assert.equal(l.eligibleIssues[0].id,src.issue.id);assert.deepEqual(l.allowedActions,['create'])
  const w=await s.makeOrder(src.issue),d=await s.detail(w.id);assert.equal(d.issue.originNumber,src.issue.id);assert.equal(d.issue.evidenceRefs[0],src.attachment.id)
  assert.equal(d.evidenceOptions[0].kind,'source');assert(!d.allowedActions.includes('start'))
@@ -195,7 +195,7 @@ test('H08 actual old 0.3b SQLite database migrates through 6/7/8 to 9 without re
  assert.equal(oldVersions.at(-1).version,5);await old.close()
  const x=await launch(t,{dbPath:path})
  assert.deepEqual(x.db.prepare('SELECT * FROM schema_migrations WHERE version<6 ORDER BY version').all(),oldVersions)
- assert.equal(x.db.prepare('SELECT max(version) n FROM schema_migrations').get().n,10)
+ assert.equal(x.db.prepare('SELECT max(version) n FROM schema_migrations').get().n,11)
  assert.deepEqual(x.db.prepare('SELECT * FROM issues WHERE id=?').get(src.issue.id),oldIssue)
  const body=await x.http('/api/attachments/'+src.attachment.id+'/original',x.owner,s0.y,'owner',undefined,true);assert.equal(body.s,200);assert.equal(sha(body.b),sha(png))
  const w=ok(await x.post('/api/issues/'+src.issue.id+'/to-work-order',x.manager,s0.y,'manager',{responsibleId:'demo-manager',scope:S1}),201).receipt.order
