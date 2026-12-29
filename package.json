@@ -1,6 +1,6 @@
 {
   "name": "yardkeeper-v2",
-  "version": "0.5.5",
+  "version": "0.6.0",
   "private": true,
   "license": "MIT",
   "engines": {
@@ -12,7 +12,7 @@
     "test:qa": "node qa/check-v0.1.mjs",
     "test:miniapp": "node --test miniapp/tests/*.test.js",
     "test:ui": "node qa/check-miniapp-v0.1.mjs",
-    "test": "npm run test:backend && npm run test:miniapp && npm run test:qa && npm run test:ui && npm run test:lifecycle && npm run test:migration && npm run test:lifecycle-ui && npm run test:onboarding && npm run test:onboarding-migration && npm run test:onboarding-ui && npm run test:planning && npm run test:planning-migration && npm run test:planning-ui && npm run test:inspection && npm run test:inspection-migration && npm run test:inspection-ui && npm run test:workorders && npm run test:workorders-migration && npm run test:workorders-ui && npm run test:reports && npm run test:reports-migration && npm run test:reports-ui && npm run test:today && npm run test:resolution && npm run test:resolution-migration && npm run test:resolution-ui && npm run test:custody && npm run test:custody-migration && npm run test:custody-ui && npm run test:frequency-migration && npm run test:handover-evidence",
+    "test": "npm run test:backend && npm run test:miniapp && npm run test:qa && npm run test:ui && npm run test:lifecycle && npm run test:migration && npm run test:lifecycle-ui && npm run test:onboarding && npm run test:onboarding-migration && npm run test:onboarding-ui && npm run test:planning && npm run test:planning-migration && npm run test:planning-ui && npm run test:inspection && npm run test:inspection-migration && npm run test:inspection-ui && npm run test:workorders && npm run test:workorders-migration && npm run test:workorders-ui && npm run test:reports && npm run test:reports-migration && npm run test:reports-ui && npm run test:today && npm run test:resolution && npm run test:resolution-migration && npm run test:resolution-ui && npm run test:custody && npm run test:custody-migration && npm run test:custody-ui && npm run test:frequency-migration && npm run test:handover-evidence && npm run test:wechat-preflight",
     "test:lifecycle": "node qa/check-v0.1.1.mjs",
     "test:migration": "node qa/check-v0.1.1-migration.mjs",
     "test:lifecycle-ui": "node qa/check-miniapp-v0.1.1.mjs",
@@ -39,6 +39,7 @@
     "test:custody-migration": "node qa/check-v0.5.3-migration.mjs",
     "test:custody-ui": "node qa/check-miniapp-v0.5.3.mjs",
     "test:frequency-migration": "node qa/check-v0.5.4-migration.mjs",
-    "test:handover-evidence": "node qa/check-v0.5.5.mjs && node qa/check-miniapp-v0.5.5.mjs"
+    "test:handover-evidence": "node qa/check-v0.5.5.mjs && node qa/check-miniapp-v0.5.5.mjs",
+    "test:wechat-preflight": "node --test qa/wechat-preflight/preflight.test.mjs"
   }
 }
