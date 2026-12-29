@@ -28,7 +28,7 @@
    </view>
   </view>
   <view class="card"><view class="title">实际安排任务</view><view wx:if="{{!occurrences.length}}" class="sub">暂无任务安排，不表示已完成巡查。</view>
-   <view wx:for="{{occurrences}}" wx:key="id" class="item"><view>{{item.title}} · {{item.dateText}} {{item.timeText}}</view><view class="sub">{{item.statusText}} · {{item.assigneeName}}</view>
+   <view wx:for="{{occurrences}}" wx:key="id" class="item"><view>{{item.title}} · {{item.dateText}} {{item.timeText}}</view><view class="sub">{{item.statusText}} · {{item.assigneeName}}</view><button class="simple" data-id="{{item.id}}" bindtap="openPoint">明确手选点位并核对实际观察</button>
     <button wx:if="{{item.canReschedule}}" class="secondary" data-id="{{item.id}}" bindtap="changeTask" disabled="{{pending||busy}}">单次改期</button>
    </view>
   </view>

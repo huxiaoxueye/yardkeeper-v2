@@ -21,6 +21,7 @@
     <view wx:if="{{result.point}}" class="sub">{{result.point.type}} · 当前状态：{{result.point.status || '未记录'}}</view>
     <view class="info">扫码仅定位对象，不会自动签到或完成任务。请先核对位置。</view>
     <button wx:if="{{role==='owner'}}" class="primary" bindtap="request">请管家处理</button>
+    <button wx:if="{{result.point}}" class="{{role==='manager'?'primary':'secondary'}}" bindtap="inspection">{{role==='manager'?'查看点位并记录现场':'查看观察记录与授权照片'}}</button>
     <button class="secondary" bindtap="viewHome">看本院全局</button>
     <button class="simple" bindtap="mismatch">位置不符</button>
   </view>

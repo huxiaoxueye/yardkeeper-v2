@@ -1,0 +1,108 @@
+<view class="screen">
+  <view class="eyebrow">{{yardName}} · 点位现场观察</view>
+  <view class="headline">{{point ? point.name : '点位核对'}}</view>
+  <view class="sub">{{sourceText}}</view>
+  <view wx:if="{{loading}}" class="info">正在核对点位、权限、当前规则及未结问题…</view>
+  <view wx:if="{{error}}" class="error">{{error}}</view>
+  <view wx:if="{{blocked}}" class="card warning"><view class="title">本次操作已停止</view><view>不向错误院落、失效标签或错误位置登记。</view><button class="simple" bindtap="returnPoint">返回重新核对</button></view>
+  <view wx:if="{{replayOnly}}" class="card warning"><view class="title">仅核对原提交</view><view>当前标签不可用。不会新增、修改原内容或自动转手工。</view><button class="primary" bindtap="submit" disabled="{{busy}}">按原编号重试</button></view>
+  <view wx:if="{{receipt}}" class="card tinted">
+    <view class="title">已收到服务端回执</view><view>记录编号：{{receipt.id}}</view>
+    <view wx:if="{{receipt.kind==='observation'}}">{{receipt.resultText}} · {{receipt.matchingText}}</view>
+    <view wx:if="{{receipt.kind==='progress'}}">问题进展已登记，未自动关闭问题。</view>
+    <view wx:if="{{receipt.kind==='correct'}}">补正已保留历史，不删除原观察和问题。</view>
+    <view wx:if="{{receipt.kind==='link'}}">已关联所选发生项，仍以实际复核状态为准。</view>
+    <view wx:if="{{receipt.kind==='task-review'}}">{{receipt.reviewDecision==='review'?'指定管家已复核本项任务':'任务已退回待补，原观察仍保留'}}</view>
+    <view wx:if="{{receipt.kind==='photo-review'}}">{{receipt.reviewDecision==='reviewed'?'照片已复核':'照片已退回待补，原件保留'}}</view>
+    <view wx:if="{{receipt.issueId}}" class="sub">关联问题：{{receipt.issueId}}</view>
+    <view wx:if="{{receipt.attachmentCount}}" class="sub">已关联 {{receipt.attachmentCount}} 张照片</view>
+    <view wx:if="{{receipt.submittedAt}}" class="sub">实际提交：{{receipt.submittedAt}}</view>
+    <view class="info">提交观察不等于巡查全部完成、工单关闭或费用授权。</view>
+  </view>
+  <block wx:if="{{point && !blocked && !replayOnly}}">
+    <view class="card">
+      <view class="title">{{point.type}} · {{point.shortNo || '短号待核对'}}</view>
+      <view>当前记录状态：{{point.statusText}}</view>
+      <view wx:if="{{latest}}" class="item">
+        <view class="label">最近真实记录</view><view>{{latest.resultText}}</view><view class="wrap">{{latest.note}}</view>
+        <view class="sub">观察时间：{{latest.observedAt || '未知'}} · 提交时间：{{latest.submittedAt}}</view>
+        <view class="sub">关联 {{latest.attachmentCount}} 张系统实际收到的照片；预览尚未生成。</view>
+        <button wx:for="{{latest.attachmentIds}}" wx:key="*this" class="simple" data-id="{{item}}" bindtap="openOriginal" disabled="{{busy}}">授权查看原件 · {{item}}</button>
+        <view class="sub">{{latest.matchingText}}</view>
+      </view>
+      <view wx:else class="sub">尚无现场观察记录，不视为正常。</view>
+      <view wx:if="{{canObserve&&!manualConfirmed}}" class="warning"><button class="primary" bindtap="confirmManual">明确确认手工所选点位无误</button></view>
+      <button wx:if="{{canObserve&&!pending&&!auxPending}}" class="simple" bindtap="mismatch" disabled="{{busy}}">位置不符，停止写入</button>
+      <view class="info">扫码只定位，不签到、不表示在场、不自动完成任务。</view>
+    </view>
+    <view class="card">
+      <view class="title">本次任务候选 · {{candidates.length}}</view>
+      <view wx:if="{{!candidates.length}}" class="sub">暂无匹配任务，可临时报事；不代表完成计划。</view>
+      <view wx:if="{{candidates.length===1}}" class="sub">服务端仅在确有唯一匹配时自动关联。</view>
+      <view wx:if="{{candidates.length>1}}" class="sub">有多个候选，先按点位保存事实，不自动结项。</view>
+      <view wx:for="{{candidates}}" wx:key="id" class="item"><view>{{item.serviceCode}}</view><view class="sub">{{item.slot || item.date}} · 任务编号 {{item.id}}</view></view>
+    </view>
+    <view wx:if="{{issues.length}}" class="card warning">
+      <view class="title">本点位未结问题 / 进展</view><view class="sub">同一问题优先补进展；新问题另行报告，互不覆盖。</view>
+      <view wx:for="{{issues}}" wx:key="id" class="item">
+        <view>{{item.title || item.description || item.note || '问题记录'}} · {{item.statusText}}</view>
+        <view class="sub">编号 {{item.id}} · 版本 {{item.version}}</view>
+        <view wx:for="{{item.progress}}" wx:for-item="entry" wx:key="id" class="item"><view>{{entry.text}}</view><view class="sub">{{entry.at || entry.createdAt || entry.submittedAt}}</view></view>
+        <button wx:for="{{item.attachmentIds}}" wx:for-item="photoId" wx:key="*this" class="simple" data-id="{{photoId}}" bindtap="openOriginal" disabled="{{busy}}">查看授权问题原件</button>
+        <button wx:if="{{canObserve&&item.canProgress}}" class="secondary" data-mode="progress" data-id="{{item.id}}" bindtap="changeMode" disabled="{{busy||pending||auxPending}}">补进展{{item.pending?' · 有待确认提交':''}}</button>
+      </view>
+      <button wx:if="{{canObserve&&mode==='observe'}}" class="simple" bindtap="newProblem" disabled="{{busy||pending||auxPending}}">明确另报一个新问题</button>
+      <button wx:if="{{canObserve&&mode==='progress'}}" data-mode="observe" class="simple" bindtap="changeMode" disabled="{{busy||pending||auxPending}}">返回本点位独立观察</button>
+    </view>
+    <view wx:if="{{privateOriginal}}" class="card"><view class="title">授权照片原件</view><view class="sub">附件 {{privateOriginal.id}} · {{privateOriginal.bytes}} 字节</view><view class="sub">实际接收 {{privateOriginal.receivedAt}} · 拍摄时间 {{privateOriginal.capturedAt}}</view><view class="sub">来源为申报 {{privateOriginal.captureSource}}，不是现场验真。</view><image wx:if="{{privateOriginal.path}}" src="{{privateOriginal.path}}" mode="widthFix" style="width:100%" /><view wx:else class="sub">尚未成功读取原件，预览未生成。</view><button wx:if="{{canObserve&&privateOriginal.canReview}}" class="secondary" data-decision="reviewed" bindtap="choosePhotoReview" disabled="{{busy||pending||auxPending}}">复核该照片</button><button wx:if="{{canObserve&&privateOriginal.canReview}}" class="simple" data-decision="rejected" bindtap="choosePhotoReview" disabled="{{busy||pending||auxPending}}">退回补图</button><button class="simple" bindtap="clearOriginal" disabled="{{busy}}">关闭并清除本次临时查看</button></view>
+    <view class="card"><view class="title">历史观察记录（含补正历史）</view><view wx:if="{{historyError}}" class="error">历史暂无法核对：{{historyError}}</view><view wx:if="{{!history.length&&!historyError}}" class="sub">暂无历史观察。</view><view wx:for="{{history}}" wx:key="id" class="item"><view>{{item.resultText}}</view><view class="sub">编号 {{item.id}} · 观察 {{item.observedAt||'未知'}} · 提交 {{item.submittedAt}}</view><view>{{item.note}}</view><view>{{item.matchingText}}</view><button wx:for="{{item.attachmentIds}}" wx:for-item="aid" wx:key="*this" class="simple" data-id="{{aid}}" bindtap="openOriginal" disabled="{{busy}}">查看该历史原件</button><button wx:if="{{canObserve&&item.canCorrect}}" class="simple" data-action="correct" data-id="{{item.id}}" bindtap="chooseAux" disabled="{{busy||pending||auxPending}}">补正该历史记录</button><button wx:if="{{canObserve&&item.canLink}}" class="simple" data-action="link" data-id="{{item.id}}" bindtap="chooseAux" disabled="{{busy||pending||auxPending}}">明确关联该历史记录</button></view></view>
+    <view wx:if="{{tasks.length}}" class="card"><view class="title">本点实际发生项及复核</view><view wx:for="{{tasks}}" wx:key="id" class="item"><view>{{item.serviceCode}} · {{item.slot}}</view><view class="sub">{{item.stateText}}</view><button wx:if="{{canObserve&&item.canReview}}" class="secondary" data-id="{{item.id}}" data-decision="review" bindtap="chooseTaskReview" disabled="{{busy||pending||auxPending}}">指定管家复核本项</button><button wx:if="{{canObserve&&item.canReturn}}" class="simple" data-id="{{item.id}}" data-decision="return" bindtap="chooseTaskReview" disabled="{{busy||pending||auxPending}}">退回补查</button></view></view>
+    <block wx:if="{{canObserve&&manualConfirmed}}">
+      <view wx:if="{{mode==='observe'}}" class="card">
+        <view class="title">记录本次实际情况</view>
+        <view class="field"><view class="label">服务规则（临时报事可不指定）</view><picker range="{{configPicker}}" range-key="label" bindchange="chooseService" disabled="{{busy||pending||auxPending}}"><view class="card">{{form.serviceCode || '临时报事 / 不指定服务'}}</view></picker></view>
+        <view wx:if="{{activeConfig}}" class="sub">本次照片规则：{{activeConfig.photoRule==='always'?'每次必须拍照':activeConfig.photoRule==='required-on-abnormal'?'异常必须拍照':'无固定留图要求'}}</view>
+        <view class="label">状态（不默认正常）</view><view class="sub">点击实际状态时记录设备上报观察时刻，不证明现场真实性。补录或时刻未知应明确选择。</view>
+        <button wx:for="{{resultOptions}}" wx:key="id" class="{{form.result===item.id?'primary':'secondary'}}" bindtap="chooseResult" data-id="{{item.id}}" disabled="{{busy||pending||auxPending}}">{{item.label}}</button>
+        <view wx:if="{{form.result==='urgent'}}" class="card warning">紧急时先确保安全、立即联系业主或约定备用联系人，禁止冒险拍摄；不可扩大已有授权。</view>
+        <view wx:if="{{form.result&&form.result!=='normal'&&form.result!=='not-inspected'&&issues.length}}" class="sub">{{form.newProblemConfirmed?'已明确另报新问题':'如属于已有问题，请先选择补进展或明确另报新问题。'}}</view>
+        <view wx:if="{{form.result&&form.result!=='normal'&&form.result!=='not-inspected'&&activeConfig.problemOptions.length}}" class="field"><view class="label">常见问题</view><button wx:for="{{activeConfig.problemOptions}}" wx:key="*this" class="{{form.problemOption===item?'primary':'secondary'}}" data-id="{{item}}" bindtap="chooseProblem" disabled="{{pending||busy||auxPending}}">{{item}}</button></view>
+        <view wx:if="{{form.result&&activeConfig.readingRule&&form.result!=='not-inspected'}}" class="field"><view class="label">{{activeConfig.readingRule.label}}（{{activeConfig.readingRule.unit}}）</view><input type="digit" data-field="reading" value="{{form.reading}}" bindinput="edit" disabled="{{pending||busy||auxPending}}" placeholder="填写实际读数，零有效"/></view>
+        <view wx:if="{{form.result}}" class="field"><view class="label">{{form.result==='not-inspected'?'无法检查的具体原因（必填）':'补充现场事实'}}</view><textarea data-field="note" value="{{form.note}}" bindinput="edit" disabled="{{pending||busy||auxPending}}" maxlength="500" placeholder="不要填未经核实的情况"/></view>
+        <view wx:if="{{form.result==='urgent'}}" class="field"><view class="label">特殊危险情况下无法安全拍照（选填）</view><textarea data-field="safeReason" value="{{form.safeReason}}" bindinput="edit" disabled="{{pending||busy||auxPending}}" maxlength="500" placeholder="仅实际危险时说明为何不能拍照"/></view>
+        <view wx:if="{{form.result==='not-inspected'||form.safeReason}}" class="field"><view class="label">复查日期（必填）</view><picker mode="date" data-field="recheckDate" bindchange="edit" value="{{form.recheckDate}}" disabled="{{pending||busy||auxPending}}"><view class="card">{{form.recheckDate || '选择复查日期'}}</view></picker></view>
+        <checkbox-group bindchange="unknownTime"><label><checkbox value="unknown" checked="{{form.unknownTime}}" disabled="{{pending||busy||auxPending}}"/>实际观察时刻无法核实（不自动关联任务）</label></checkbox-group>
+        <checkbox-group bindchange="backfill"><label><checkbox value="backfill" checked="{{form.backfill}}" disabled="{{pending||busy||auxPending}}"/>本次为补录，实际观察时间与提交不同</label></checkbox-group>
+        <block wx:if="{{form.backfill}}">
+          <view class="field"><view class="label">实际观察日期</view><picker mode="date" data-field="observedDate" value="{{form.observedDate}}" bindchange="edit"><view class="card">{{form.observedDate||'选择日期'}}</view></picker></view>
+          <view class="field"><view class="label">实际观察时间（中国业务时间）</view><picker mode="time" data-field="observedTime" value="{{form.observedTime}}" bindchange="edit"><view class="card">{{form.observedTime||'选择时间'}}</view></picker></view>
+          <textarea data-field="backfillReason" value="{{form.backfillReason}}" bindinput="edit" placeholder="实际补录原因" maxlength="500"/>
+        </block>
+      </view>
+      <view wx:else class="card"><view class="title">补充指定问题进展</view><view class="sub">问题 {{issue.id}} · 不自动关闭工单或问题</view><textarea data-field="progressText" value="{{form.progressText}}" bindinput="edit" disabled="{{pending||busy||auxPending}}" placeholder="说明本次实际进展" maxlength="500"/></view>
+      <view class="card">
+        <view class="title">现场照片 · {{photoRows.length}} 张</view><view class="sub">只能尝试相机入口；开发候选未做真实微信和设备相机联调。系统保留实际收到的文件，并不独立证明现场真实性。</view>
+        <button class="secondary" bindtap="takePhoto" disabled="{{busy||pending||auxPending||photoRows.length>=8}}">拍摄一张并上传</button>
+        <view wx:for="{{photoRows}}" wx:key="id" class="item">
+          <view>{{item.title}} · {{item.statusText}}</view><view wx:if="{{item.statusNote}}" class="sub">{{item.statusNote}}</view><view wx:if="{{item.receiptId}}" class="sub">附件编号 {{item.receiptId}} · 接收 {{item.receivedAt}}</view>
+          <button wx:if="{{item.status!=='uploaded'}}" class="simple" data-id="{{item.id}}" bindtap="uploadPhoto" disabled="{{busy||pending||auxPending}}">按本张原编号重试</button>
+          <button class="simple" data-id="{{item.id}}" bindtap="removePhoto" disabled="{{busy||pending||auxPending}}">移出本次引用（不删除服务端文件）</button>
+        </view>
+      </view>
+      <button class="primary" bindtap="submit" disabled="{{busy||auxPending}}" loading="{{busy}}">{{pending?'按原编号重试':mode==='progress'?'提交实际进展':'提交本次观察'}}</button>
+      <view wx:if="{{pending}}" class="info">尚未核实服务端回执，原提交编号、内容及照片引用不变。</view>
+      <view wx:if="{{latest&&(latest.canCorrect||latest.canLink)}}" class="card">
+        <view class="title">最近观察的后续处理</view>
+        <button wx:if="{{latest.canCorrect}}" class="simple" data-action="correct" bindtap="chooseAux" disabled="{{busy||pending||auxPending}}">撤销误点 / 补正记录</button>
+        <button wx:if="{{latest.canLink}}" class="simple" data-action="link" bindtap="chooseAux" disabled="{{busy||pending||auxPending}}">明确选择关联任务</button>
+      </view>
+      <view wx:if="{{aux}}" class="card warning">
+        <view class="title">{{aux.type==='correct'?'补正指定观察（保留原历史）':aux.type==='link'?'明确选择关联任务':aux.type==='task-review'?'核对实际任务复核决定':'核对照片复核决定'}}</view><view class="sub">对象 {{aux.observationId || aux.taskId || aux.attachmentId}} <text wx:if="{{aux.version}}">· 版本 {{aux.version}}</text></view>
+        <block wx:if="{{aux.type==='link'}}"><button wx:for="{{linkChoices}}" wx:key="id" class="{{auxTaskId===item.id?'primary':'secondary'}}" data-id="{{item.id}}" bindtap="chooseTask" disabled="{{busy||auxPending}}">{{item.serviceCode}} · {{item.slot}}</button></block>
+        <textarea value="{{auxReason}}" bindinput="auxReason" disabled="{{busy||auxPending}}" maxlength="500" placeholder="写明原因"/>
+        <button class="primary" bindtap="submitAux" disabled="{{busy||pending}}">{{auxPending?'按原编号重试':'确认此操作'}}</button><button class="simple" bindtap="cancelAux" disabled="{{busy||auxPending}}">取消</button>
+      </view>
+    </block>
+  </block>
+  <button class="simple" bindtap="returnPoint">返回点位入口</button><button class="simple" bindtap="home">返回院落工作台</button>
+</view>

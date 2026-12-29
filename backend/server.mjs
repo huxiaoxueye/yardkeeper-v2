@@ -1,3 +1,4 @@
+import {dispatchObservation,observationHome,lastObservedStatus} from './observation.mjs'
 import {dispatchPlanning} from './planning.mjs'
 import {dispatchOnboarding,readPublicIntro} from './onboarding.mjs'
 import { createServer } from 'node:http'
@@ -7,7 +8,7 @@ import { pathToFileURL } from 'node:url'
 import { openDb, tx, managerCandidates } from './db.mjs'
 import { createRequest, listRequests, detail, parseCommand, command, today } from './lifecycle.mjs'
 
-const VERSION='0.3.0'
+const VERSION='0.3.1'
 const roles = new Set(['owner','manager'])
 const now=()=>new Date().toISOString()
 const digest=t=>createHash('sha256').update(t,'utf8').digest('hex')
@@ -41,9 +42,9 @@ function bodyObject(o,keys) {
   if(!o||typeof o!=='object'||Array.isArray(o)||Object.keys(o).some(k=>!keys.includes(k))) fail(400,'INVALID_INPUT','提交内容不正确。')
   return o
 }
-async function json(req) {
+async function json(req,max=16384) {
   if(!(/^application\/json(?:\s*;|$)/i).test(req.headers['content-type']||'')) fail(415,'CONTENT_TYPE','请提交 JSON 格式。')
-  let length=0;const chunks=[];const max=16384
+  let length=0;const chunks=[]
   if(Number(req.headers['content-length'])>max){req.resume();fail(413,'BODY_TOO_LARGE','提交内容过长。')}
   let overflow=false
   for await(const chunk of req){length+=chunk.length;if(length>max)overflow=true;else chunks.push(chunk)}
@@ -83,7 +84,7 @@ function context(db,req) {
 const messageRow=r=>({id:r.id,body:r.body,createdAt:r.created_at,createdBy:r.created_by})
 function points(db,yardId) {
   return db.prepare('SELECT p.id,p.yard_id,p.name,p.type,p.status,c.code,d.zone_id,d.short_no FROM points p LEFT JOIN scan_codes c ON c.yard_id=p.yard_id AND c.point_id=p.id AND c.active=1 LEFT JOIN point_details d ON d.yard_id=p.yard_id AND d.id=p.id WHERE p.yard_id=? ORDER BY p.id').all(yardId)
-    .map(({id,yard_id,name,type,code,status,zone_id,short_no})=>({id,yardId:yard_id,name,type,code:code??null,status,zoneId:zone_id,shortNo:short_no}))
+    .map(({id,yard_id,name,type,code,status,zone_id,short_no})=>({id,yardId:yard_id,name,type,code:code??null,status:lastObservedStatus(db,yardId,id,status),zoneId:zone_id,shortNo:short_no}))
 }
 function publicScan(db,sc) {
   const p=readPublicIntro(db,sc);if(!p)hidden();return p
@@ -102,7 +103,7 @@ function scan(db,req,code) {
   if(sc.point_id) {
     const p=db.prepare('SELECT id,name,type,status FROM points WHERE yard_id=? AND id=?').get(sc.yard_id,sc.point_id)
     if(!p)hidden()
-    point={id:p.id,name:p.name,type:p.type,status:p.status}
+    point={id:p.id,name:p.name,type:p.type,status:lastObservedStatus(db,sc.yard_id,p.id,p.status)}
   }
   return {visibility:'private',yard,point}
 }
@@ -114,13 +115,16 @@ function home(db,c) {
   const assignmentReview=requests.filter(x=>x.needsAssignment&&x.createdBy!==c.i.id)
   const otherTodos=[...assigned,...transfers].filter(x=>!assignmentReview.some(y=>y.id===x.id))
   const todos=[...otherTodos,...assignmentReview].map(x=>({id:x.id,title:x.title,status:x.status,kind:x.needsAssignment?'needs-assignment':'request',overdue:x.overdue,replyDueAt:x.replyDueAt}))
-  return {yard:c.yard,role:c.role,risks:c.role==='owner'?requests.filter(x=>x.needsAssignment).map(x=>({id:x.id,title:x.title,status:x.status,message:'责任管家未分配或资格变化，请联系核对'})):[],needsAssignmentCount:requests.filter(x=>x.needsAssignment).length,pending:c.role==='owner'?requests.filter(x=>x.allowedActions.includes('decide-reschedule')).map(x=>({id:x.id,title:x.title,status:x.status,proposalDate:x.proposalDate})):[],recentResults:[],
+  const field=observationHome(db,c)
+  const home={yard:c.yard,role:c.role,risks:c.role==='owner'?requests.filter(x=>x.needsAssignment).map(x=>({id:x.id,title:x.title,status:x.status,message:'责任管家未分配或资格变化，请联系核对'})):[],needsAssignmentCount:requests.filter(x=>x.needsAssignment).length,pending:c.role==='owner'?requests.filter(x=>x.allowedActions.includes('decide-reschedule')).map(x=>({id:x.id,title:x.title,status:x.status,proposalDate:x.proposalDate})):[],recentResults:[],
     nextArrangements:requests.filter(x=>x.scheduledDate).map(x=>({id:x.id,title:x.title,scheduledDate:x.scheduledDate,status:x.status,authorization:false})),
     todos:c.role==='manager'?todos:[],requestCount:queued.length,message:'尚无现场巡查记录；暂无数据不代表现场正常。已确认安排不等于开工或费用授权。',notificationState:'not-configured'}
+  return {...home,risks:[...field.risks,...home.risks],recentResults:field.recentResults,nextArrangements:[...home.nextArrangements,...field.nextArrangements],todos:[...home.todos,...field.todos],message:field.recentResults.length?'仅显示有记录的实际观察；未查不等于正常。安排不等于开工或费用授权。':home.message}
 }
 async function dispatch(db,demo,req,res) {
   const method=req.method
   const path=new URL(req.url,'http://localhost').pathname
+  if(await dispatchObservation(db,demo,req,res,{context,json,send,fail,jpeg:process.env.YK_ENABLE_JPEG==='1'}))return
   if(await dispatchPlanning(db,demo,req,res,{context,json,send,fail}))return
   if(await dispatchOnboarding(db,demo,req,res,{identity,context,json,send,fail}))return
   if(path==='/api/health'&&method==='GET')return send(res,200,{ok:true,version:VERSION,demo,wechatConfigured:false})

@@ -1,4 +1,4 @@
-# 院管家 V2 v0.3.0 API（本地演示；非微信联调）
+# 院管家 V2 v0.3.1 API（本地演示；非微信联调）
 
 - Node.js 24+，SQLite 单实例；演示数据库与非演示数据库严格分离。
 - 所有响应为 JSON，成功返回对应对象，失败 `{error:{code,message}}`；`Cache-Control: no-store`。
@@ -112,6 +112,36 @@ schema_migrations 版本 3 与 onboarding 子迁移检查摘要同事务写入�
 
 规划 schema4 与校验摘要独立迁移，保留 schema1–3 的院、人员、请求、码、现状、委托和公开介绍；无真实新任务由迁移自动生成。先使用冷备隔离升级，未知更高 schema 拒绝启动，旧版不可直接打开新版库。
 
+## v0.3.1 现场观察、问题及私有照片（0.3b）
+
+扫码只帮助定位，不证明实际人在现场、不签到、不自动完成。当前有效 manager 在明确当前院和点位下形成草稿，来源 scan 必须保存原活动二维码，manual 必须明确手工选点。错码、位置不符、已停码新写拒绝；不能把原扫码草稿改为 manual。上传、提交、补进展均重新核权并核对草稿归属和活动扫码状态。无任务可临时报事，不意味着获授权开工。
+
+| 方法、路径 | 请求/返回 |
+|---|---|
+| GET /api/points/:id?scanCode= | {yardId,point,configs,candidates,latestObservation,issues,tasks,canObserve}；扫码参数有值须仍对应真实当前点码 |
+| POST /api/observation-drafts | {pointId,source:"scan"或"manual",scanCode?,clientRequestId} -> {yardId,draft,replayed}；scan 必须原码，manual 不传码 |
+| GET /api/observation-drafts/:id | 原本人当前角色和院落可读本草稿 {yardId,draft} |
+| POST /api/attachments | {pointId,draftId,clientRequestId,mimeType,sha256,base64,capturedAt?,captureSource:"camera"或"album"或"unknown",backfillReason?} -> {yardId,receipt,replayed}；逐张真实收到文件且 SHA 核对，尚非业务提交 |
+| GET /api/attachments/:id | {yardId,attachment}；metadata、previewStatus:"not-generated"、可复核能力；私有草稿仅作者，已关联照片须再次核权 |
+| GET /api/attachments/:id/original | 验 SHA 和长度后返回私有二进制，Cache-Control:private,no-store；不返回内部存储键或永久分享地址 |
+| GET /api/attachments/:id/preview | 有权者明确404 PREVIEW_NOT_GENERATED；未生成，不把原件冒充缩略图 |
+| POST /api/attachments/:id/review | 有效接手责任管家，{decision:"reviewed"或"rejected",reason?,clientRequestId} -> {yardId,receipt,replayed}；拒绝须理由，保留原件历史，照片复核不代表任务复核 |
+| POST /api/observations | {pointId,draftId,clientRequestId,result,serviceCode?,problemOption?,note?,reading?,readingUnit?,observedAt?,backfillReason?,attachmentIds:[],safeReason?,recheckDate?,issueId?} -> {yardId,observation,issue,replayed} |
+| GET /api/observations?pointId= 或 /:id | {yardId,observations} 或 {yardId,observation}，原事实保留，非公开 |
+| POST /api/observations/:id/link | 原人，{taskId,expectedVersion,reason?,clientRequestId} -> {yardId,observation,replayed}；仅原候选且当前有效同院同点本人任务，跨日/时间未知理由必填 |
+| POST /api/observations/:id/correct | 原提交者或有效接手责任管家，{reason,expectedVersion,clientRequestId} -> {yardId,observation,replayed}；标补正、解除当前派生关系、保留原事实/链接/理由，问题不自动关闭 |
+| GET /api/issues?pointId= 或 /:id | {yardId,issues} 或 {yardId,issue}，来源、进展、附件引用；不向访客公开 |
+| POST /api/issues/:id/progress | 当前有效管家，{draftId,text,attachmentIds:[],expectedVersion,clientRequestId} -> {yardId,issue,replayed}；文字也要同一点位当前本人草稿，新增事实，不自动解决或关工单 |
+| POST /api/tasks/:id/review | 当前有效接手责任管家，{expectedVersion,decision:"review"或"return",reason?,clientRequestId} -> {yardId,occurrence,replayed}；只有真实有效关联的 review-pending 可复核，退回必填原因并进入 in-progress 待补，原观察历史与问题保留 |
+
+观察 result: normal/attention/abnormal/urgent/site-treated/not-inspected，必须明确选择，默认不正常。配置 always、异常相关记录需要真实收到并关联的照片；确有危险的 urgent 可先避险，记录原因和复查日期，不作为已检查或完成。未检查必须原因和复查日期；site-treated 必须描述实际措施，不自动标记问题解决。配置读数单位和问题选项严格核对，未知时间明确 observedAt:null。observedAt 由客户端据实申报，须合法 UTC ISO 时间、不晚于提交时刻；跨业务日补录说明原因，观察时间/提交时刻/业务日彼此分开。复查日期是事实留存与待核对事项，不声称自动派发新任务。
+
+单个实际候选（本人同点服务、有效授权、同当日实际观察日且非跨日补录）才自动关联；0 个、多候选、跨日、时间未知均先保存事实，不改变计划状态。taskId 当前关联为空或真实发生项；matching: auto-linked/needs-selection/no-match/manually-linked，补正状态 corrected，原关联解除不再当作有效完成。关联进入 review-pending 或 not-inspected，不是 reviewed；后者需复查。只有明确有权管家复核实际有效观察才进入 reviewed，不等于费用审批、业主验收或工单完结。问题来源独立，新增同点问题可关联现有问题、记录来源，关注/异常/紧急不自动降级；补进展不会自动关闭原问题。当前未实现工单处置关联与问题正式结案流程。
+
+所有领域回执同键同内容可重放，新写与历史严格分开：已停止码后旧成功提交可回原历史 receipt，绝不新增；失效扫码草稿不能继续新写。历史回执标 historicalReceipt:true，旧能力会清掉；照片历史重放 canWrite:false，需按现状态刷新/重新核对。照片逐张有上传接收回执，业务提交和关联在同一 SQLite BEGIN IMMEDIATE 内成功才实际保存。图像 SHA/长度校验受限单张 8 MiB，HTTP base64 JSON 上限12 MiB（其他正常数据仍16 KiB），每院/全库默认限额1/4 GiB；默认验证非交错8-bit有限PNG类型，保留接收原件字节，不表示手机原始文件、不证明拍摄地点。JPEG 仅管理员已配置 Python/Pillow 并显式 YK_ENABLE_JPEG=1 支持；缺环境返回503，不自动安装。HEIC/WebP 等暂不支持，预览尚未生成，不用原图冒充缩略图。私图片不得作为公开介绍素材。
+
+主页及点位实际投影仅显示已有观察和未结问题，状态未知不作正常；当前没有现场事实时明确无记录，非全院正常。schema5 观测、问题、私图表与版本摘要同迁移事务，保留前4版本源数据，不回写既有计划/扫码/请求；旧版拒绝新 schema，回退使用独立备份。真实实物钥匙/保管物、水电交接签认、交接项照片关联仍需另行实现，当前现状表仅文字事实；真实微信绑定、实体码、平台相机/弱网/隐私和现场验收未联调。私有照片容量、异地恢复、正式高并发 JPEG 有界资源措施尚未现场测试。
+
 ## 版本边界
 
-真实微信身份绑定、真实小程序码、会话卡片、订阅及消息模板、正式域名仍未配置。站内待办为真实本地请求状态而非送达微信通知。当前接手现状仍仅文字结构化记录，真实签认、钥匙/门禁实物交接、照片原件和现场验收后续；已支持本地配置及未来计划管理，但暂不支持现场巡查事实、问题工单、报价、验收、实际付款或结算月报。授权状态用于后续业务检查，不可代替次数、有效期、额度、额外收费审批和派工事务。公开访客状态只验证源站不缓存，微信实机、缓存与分享卡需真实平台验证。所有演示都使用合成身份/合成院落，不代替业务责任人签认，也不部署到公网。
+真实微信身份绑定、真实小程序码、会话卡片、订阅及消息模板、正式域名仍未配置。站内待办为真实本地请求状态而非送达微信通知。当前接手现状仍仅文字结构化记录，真实签认、钥匙/门禁实物交接、交接项照片关联和现场验收后续；已支持本地配置、未来计划、现场观察与问题记录、私图、明确实际观察复核，但暂不支持正式问题结案、实际处置工单、报价、质量验收、实际付款或结算月报。授权状态用于后续业务检查，不可代替次数、有效期、额度、额外收费审批和派工事务。公开访客状态只验证源站不缓存，微信实机、缓存与分享卡需真实平台验证。所有演示都使用合成身份/合成院落，不代替业务责任人签认，也不部署到公网。

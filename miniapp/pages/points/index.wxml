@@ -6,6 +6,7 @@
   <view wx:for="{{points}}" wx:key="id" class="card">
     <view class="title">{{item.name}}</view><view class="sub">{{item.type}} · {{item.statusText}}</view>
     <button data-id="{{item.id}}" class="secondary" bindtap="select">查看点位入口</button>
+    <button data-id="{{item.id}}" class="primary" bindtap="manualInspection">{{role==='manager'?'明确手选此点位记录':'查看此点位实际记录'}}</button>
     <button wx:if="{{role==='owner'}}" data-id="{{item.id}}" class="simple" bindtap="manualRequest">明确手工选择此点位安排管家</button>
   </view>
 </view>

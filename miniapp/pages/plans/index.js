@@ -28,6 +28,7 @@ Page({
   const occurrences=p.occurrences.map(x=>({...showOccurrence(x),title:findConfig(x.configId||plans.find(p=>p.id===x.planId)?.configId).title||pointName(x.pointId),assigneeName:managerName(x.assigneeId)}))
   return {configs:cs.filter(x=>x.enabled===true),plans,occurrences}
  }}),
+ openPoint(e){const row=this.data.occurrences.find(o=>o.id===e.currentTarget.dataset.id);if(this.current()&&row&&row.yardId===this.s.context.yardId)api.navigate('/pages/inspection/index?yardId='+encodeURIComponent(row.yardId)+'&pointId='+encodeURIComponent(row.pointId)+'&source=manual')},
  clearPreview(){this.setData({preview:null,previewConfirmed:false})},
  chooseConfig(e){
   if(!this.editable())return

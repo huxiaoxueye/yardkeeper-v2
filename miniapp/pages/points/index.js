@@ -20,6 +20,7 @@ Page({
     finally{if(this._seq===seq&&session.isCurrent(s))this.setData({loading:false})}
   },
   manualRequest(e){const item=this.data.points.find(v=>v.id===e.currentTarget.dataset.id),s=getApp().session.snapshot();if(item&&s.context&&s.context.role==='owner'&&s.context.yardId===this.data.yardId&&item.yardId===s.context.yardId)api.navigate('/pages/request-edit/index?yardId='+encodeURIComponent(s.context.yardId)+'&source=manual&pointId='+encodeURIComponent(item.id))},
+  manualInspection(e){const item=this.data.points.find(v=>v.id===e.currentTarget.dataset.id),s=getApp().session.snapshot();if(item&&s.context&&['owner','manager'].includes(s.context.role)&&s.context.yardId===this.data.yardId&&item.yardId===s.context.yardId)api.navigate('/pages/inspection/index?yardId='+encodeURIComponent(s.context.yardId)+'&pointId='+encodeURIComponent(item.id)+'&source=manual')},
   select(e){const item=this.data.points.find(v=>v.id===e.currentTarget.dataset.id)
     if(!item||!cleanCode(item.code)){this.setData({error:'该点位暂无有效扫码入口'});return}
     api.navigate(scanRoute(item.code))

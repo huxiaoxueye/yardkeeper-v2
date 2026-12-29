@@ -16,7 +16,8 @@
     "pages/public-intros/index",
     "pages/service-config/index",
     "pages/labels/index",
-    "pages/plans/index"
+    "pages/plans/index",
+    "pages/inspection/index"
   ],
   "window": {
     "navigationBarTitleText": "院管家",

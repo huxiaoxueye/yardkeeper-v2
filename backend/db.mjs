@@ -1,3 +1,4 @@
+import {OBSERVATION_SCHEMA_CHECKSUM,applyObservationMigration,verifyObservationMigration} from './observation.mjs'
 import {PLANNING_SCHEMA_CHECKSUM,applyPlanningMigration,verifyPlanningMigration} from './planning.mjs'
 import {ONBOARDING_SCHEMA_CHECKSUM,applyOnboardingMigration,verifyOnboardingMigration} from './onboarding.mjs'
 import { DatabaseSync } from 'node:sqlite'
@@ -127,13 +128,14 @@ CREATE TABLE command_receipts(
 );
 `
 const sha=s=>createHash('sha256').update(s).digest('hex')
-const checks=[null,sha('yardkeeper-v2-v0.1.0-baseline'),sha(LIFE_SQL),ONBOARDING_SCHEMA_CHECKSUM,PLANNING_SCHEMA_CHECKSUM]
+const checks=[null,sha('yardkeeper-v2-v0.1.0-baseline'),sha(LIFE_SQL),ONBOARDING_SCHEMA_CHECKSUM,PLANNING_SCHEMA_CHECKSUM,OBSERVATION_SCHEMA_CHECKSUM]
 function checkMigrations(db) {
   const rows=db.prepare('SELECT version,checksum FROM schema_migrations ORDER BY version').all()
-  if(rows.some((r,i)=>r.version!==i+1||r.checksum!==checks[r.version])||rows.length>4)
+  if(rows.some((r,i)=>r.version!==i+1||r.checksum!==checks[r.version])||rows.length>5)
     throw new Error('Unsupported or inconsistent schema migration. Do not overwrite existing data.')
   if(rows.length>=3)verifyOnboardingMigration(db)
   if(rows.length>=4)verifyPlanningMigration(db)
+  if(rows.length>=5)verifyObservationMigration(db)
   return rows.length
 }
 export function managerCandidates(db,yardId,exclude=null,at=new Date().toISOString()) {
@@ -167,6 +169,7 @@ function migrate(db,demo) {
   }
   if(n<=2){applyOnboardingMigration(db,{demo});log.run(3,at,checks[3])}
   if(n<=3){applyPlanningMigration(db);log.run(4,at,checks[4])}
+  if(n<=4){applyObservationMigration(db);log.run(5,at,checks[5])}
 }
 function seed(db) {
   const ins=db.prepare('INSERT INTO identities VALUES (?,?)')

@@ -1,6 +1,6 @@
 {
   "name": "yardkeeper-v2",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "license": "MIT",
   "engines": {
@@ -12,7 +12,7 @@
     "test:qa": "node qa/check-v0.1.mjs",
     "test:miniapp": "node --test miniapp/tests/*.test.js",
     "test:ui": "node qa/check-miniapp-v0.1.mjs",
-    "test": "npm run test:backend && npm run test:miniapp && npm run test:qa && npm run test:ui && npm run test:lifecycle && npm run test:migration && npm run test:lifecycle-ui && npm run test:onboarding && npm run test:onboarding-migration && npm run test:onboarding-ui && npm run test:planning && npm run test:planning-migration && npm run test:planning-ui",
+    "test": "npm run test:backend && npm run test:miniapp && npm run test:qa && npm run test:ui && npm run test:lifecycle && npm run test:migration && npm run test:lifecycle-ui && npm run test:onboarding && npm run test:onboarding-migration && npm run test:onboarding-ui && npm run test:planning && npm run test:planning-migration && npm run test:planning-ui && npm run test:inspection && npm run test:inspection-migration && npm run test:inspection-ui",
     "test:lifecycle": "node qa/check-v0.1.1.mjs",
     "test:migration": "node qa/check-v0.1.1-migration.mjs",
     "test:lifecycle-ui": "node qa/check-miniapp-v0.1.1.mjs",
@@ -21,6 +21,9 @@
     "test:onboarding-ui": "node qa/check-miniapp-v0.2.mjs",
     "test:planning": "node qa/check-v0.3a.mjs",
     "test:planning-migration": "node qa/check-v0.3a-migration.mjs",
-    "test:planning-ui": "node qa/check-miniapp-v0.3a.mjs"
+    "test:planning-ui": "node qa/check-miniapp-v0.3a.mjs",
+    "test:inspection": "node qa/check-v0.3b.mjs",
+    "test:inspection-migration": "node qa/check-v0.3b-migration.mjs",
+    "test:inspection-ui": "node qa/check-miniapp-v0.3b.mjs"
   }
 }

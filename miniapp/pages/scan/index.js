@@ -40,6 +40,11 @@ Page({
     const base='/pages/request-edit/index?yardId='+encodeURIComponent(r.yard.id)+'&source=scan&scanCode='+encodeURIComponent(this.code)
     api.navigate(base+(r.point?'&pointId='+encodeURIComponent(r.point.id):''))
   },
+  inspection(){
+    const r=this.data.result,s=getApp().session.snapshot()
+    if(!r||r.visibility!=='private'||!r.point||this.data.mismatch||!s.context||s.context.yardId!==r.yard.id||!['owner','manager'].includes(s.context.role))return
+    api.navigate('/pages/inspection/index?yardId='+encodeURIComponent(r.yard.id)+'&pointId='+encodeURIComponent(r.point.id)+'&source=scan&scanCode='+encodeURIComponent(this.code))
+  },
   viewHome(){
     const r=this.data.result,s=getApp().session.snapshot()
     if(this.data.mismatch||!r||r.visibility!=='private'||!s.context||s.context.yardId!==r.yard.id)return

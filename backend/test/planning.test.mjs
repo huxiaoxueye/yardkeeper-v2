@@ -41,7 +41,7 @@ async function setup(a){
 test('01 migration and no plan without activated authorized mandate',async()=>{
  const a=await launch()
  try{
-  assert.deepEqual(a.db.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(x=>x.version),[1,2,3,4])
+  assert.deepEqual(a.db.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(x=>x.version),[1,2,3,4,5])
   assert.equal(a.db.prepare('SELECT checksum FROM schema_migrations WHERE version=4').get().checksum,PLANNING_SCHEMA_CHECKSUM)
   const x=await setup(a)
   const r=ok(await x.get('/api/configs'),200);assert.equal(r.authorizationEffective,false);assert.equal(r.eligibleServices.length,0)
