@@ -6,7 +6,7 @@ const now=()=>new Date().toISOString()
 const digest=o=>createHash('sha256').update(JSON.stringify(o)).digest('hex')
 const canonical=x=>Array.isArray(x)?x.map(canonical):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x
 const code=()=>randomBytes(15).toString('base64url')
-const day=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
+const day=(at=new Date())=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(at)
 const schema=`
 CREATE TABLE IF NOT EXISTS v02_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL,checksum TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS onboarding_yards (
@@ -87,11 +87,12 @@ export function readPublicIntro(db,sc){
  if(row.author_id===null && !db.prepare('SELECT 1 FROM public_intros p WHERE p.code=? AND p.published=1').get(sc.code))return null
  return {visibility:'public',title:row.title,summary:row.summary}
 }
-export function serviceAuthorization(db,yardId){
+export function serviceAuthorization(db,yardId,at=now()){
+ const date=day(new Date(at))
  const y=db.prepare('SELECT * FROM onboarding_yards WHERE yard_id=?').get(yardId)
  const h=latest(db,'handover_versions',yardId)
  const m=latest(db,'mandate_versions',yardId)
- const effective=!!(y?.activated_at&&h?.state==='confirmed'&&m?.state==='confirmed'&&coverage(db,yardId,h.id,m.id)&&m.effective_from<=day()&&m.effective_to>=day()&&activeMember(db,yardId,y.owner_id,'owner')&&activeMember(db,yardId,y.manager_id,'manager'))
+ const effective=!!(y?.activated_at&&h?.state==='confirmed'&&m?.state==='confirmed'&&coverage(db,yardId,h.id,m.id)&&m.effective_from<=date&&m.effective_to>=date&&activeMember(db,yardId,y.owner_id,'owner',at)&&activeMember(db,yardId,y.manager_id,'manager',at))
  return {effective,mandateVersionId:effective?m.id:null,reason:effective?null:'现状、委托、成员有效性或启用条件尚未满足'}
 }
 // Read-only scope query for later schedule/dispatch code: true at yard level is not payment authorization.
@@ -103,8 +104,8 @@ export function serviceScope(db,yardId,pointId,serviceCode){
  const allowed=!!(review?.planningEligible||review?.countLimit)
  return {allowed,priceKind:row?.pricing_kind??null,requiresSeparateApproval:!allowed,mandateVersionId:a.mandateVersionId,scopeDescription:row?.scope_description??null,acceptanceMode:row?.acceptance_mode??null,feeLimitMinor:row?.fee_limit_minor??null}
 }
-function activeMember(db,yardId,identityId,role){
- return !!db.prepare('SELECT 1 FROM memberships WHERE yard_id=? AND identity_id=? AND role=? AND active=1 AND (expires_at IS NULL OR expires_at>?)').get(yardId,identityId,role,now())
+function activeMember(db,yardId,identityId,role,at=now()){
+ return !!db.prepare('SELECT 1 FROM memberships WHERE yard_id=? AND identity_id=? AND role=? AND active=1 AND (expires_at IS NULL OR expires_at>?)').get(yardId,identityId,role,at)
 }
 function latest(db,table,yardId){return db.prepare(`SELECT * FROM ${table} WHERE yard_id=? ORDER BY revision DESC LIMIT 1`).get(yardId)}
 function coverage(db,yardId,hid,mid){
@@ -138,7 +139,7 @@ function handoverRow(db,r){
  return {id:r.id,yardId:r.yard_id,revision:r.revision,state:r.state,authorId:r.author_id,createdAt:r.created_at,submittedAt:r.submitted_at,confirmedBy:r.confirmed_by,confirmedAt:r.confirmed_at,reason:r.reason,
  ...custodyRead(db,r),evidence:evidenceRows(db,r),items:db.prepare('SELECT point_id AS pointId,kind,note FROM handover_items WHERE yard_id=? AND handover_id=? ORDER BY point_id').all(r.yard_id,r.id)}
 }
-function mandateRow(db,r){
+export function mandateRow(db,r){
  return {id:r.id,yardId:r.yard_id,revision:r.revision,state:r.state,authorId:r.author_id,createdAt:r.created_at,submittedAt:r.submitted_at,confirmedBy:r.confirmed_by,confirmedAt:r.confirmed_at,reason:r.reason,effectiveFrom:r.effective_from,effectiveTo:r.effective_to,
  items:db.prepare('SELECT point_id AS pointId,service_code AS serviceCode,scope_description AS scopeDescription,pricing_kind AS pricingKind,frequency,fee_limit_minor AS feeLimitMinor,acceptance_mode AS acceptanceMode FROM mandate_items WHERE yard_id=? AND mandate_id=? ORDER BY point_id,service_code').all(r.yard_id,r.id)}
 }

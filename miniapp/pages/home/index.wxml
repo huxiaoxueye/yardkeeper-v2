@@ -17,6 +17,13 @@
   <view wx:if="{{loading}}" class="info">正在获取本院最新记录…</view>
   <view wx:if="{{error}}" class="error">{{error}}<button class="simple" bindtap="refresh">刷新</button></view>
   <block wx:if="{{role && !loading && !error}}">
+    <view wx:if="{{mandate}}" class="card">
+      <view class="title">委托 · {{mandate.title}}</view>
+      <view>{{mandate.period}}</view>
+      <view class="sub">{{mandate.signature}}</view>
+      <view class="sub" wx:for="{{mandate.items}}" wx:key="*this">{{item}}</view>
+      <button class="secondary" bindtap="ledger">查看委托台账与交接影响</button>
+    </view>
     <view class="actions">
       <button wx:if="{{role==='owner'}}" class="primary" bindtap="arrange">安排管家</button>
       <button wx:else class="primary" bindtap="scan">扫码查点位</button>

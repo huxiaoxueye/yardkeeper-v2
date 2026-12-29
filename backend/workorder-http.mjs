@@ -280,10 +280,10 @@ function createService(db,c,{serviceAuthorization,serviceScope,createAttachmentS
   if(quotes.some(q=>q.decidable)){add('decide-quote');add('ask-quote')}
   if(!pending&&order.authorization&&['ready','progress-paused','rework'].includes(o.state)&&evidence.some(x=>x.kind==='source'||x.kind==='before'))add('start')
   if(evidence.some(x=>x.kind==='expense')&&['pending','disputed'].includes(o.finance_state)&&o.state!=='closed')add('record-expense')
-  if(!pending&&order.authorization&&o.state==='in-progress'&&evidence.some(x=>x.kind==='completion'))add('complete')
+  if(p&&!pending&&order.authorization&&o.state==='in-progress'&&evidence.some(x=>x.kind==='completion'))add('complete')
   if(o.state==='completion-pending'&&p)add('review-quality')
   if(!['settled','not-required'].includes(o.finance_state)&&o.state!=='closed')add('dispute-fee')
-  if(['completion-pending','quality-confirmed','rework','cancelled'].includes(o.state)&&['pending','disputed'].includes(o.finance_state)&&order.authorization&&order.unapprovedMinor===0&&order.actualMinor===order.authorization.consumedMinor&&evidence.some(x=>x.kind==='reconciliation')&&(o.finance_state!=='disputed'||evidence.some(x=>x.kind==='dispute-resolution')))add('reconcile')
+  if(p&&['completion-pending','quality-confirmed','rework','cancelled'].includes(o.state)&&['pending','disputed'].includes(o.finance_state)&&order.authorization&&order.unapprovedMinor===0&&order.actualMinor===order.authorization.consumedMinor&&evidence.some(x=>x.kind==='reconciliation')&&(o.finance_state!=='disputed'||evidence.some(x=>x.kind==='dispute-resolution')))add('reconcile')
   if(o.finance_state==='reconciled')add('confirm-settlement')
   if(o.state==='quality-confirmed'&&o.quality_state==='accepted'&&['settled','not-required'].includes(o.finance_state)&&order.authorization?.reservedMinor===0)add('close')
   if(['triage','waiting-authorization','ready','in-progress','progress-paused','rework','completion-pending'].includes(o.state))add('cancel')
@@ -412,6 +412,11 @@ function createService(db,c,{serviceAuthorization,serviceScope,createAttachmentS
   return attachments.readOriginal(ctx,aid)
  }
  return {ctx,store,list,detail,decisionSummaries,draftEvidence,uploadEvidence,finalizeEvidence,evidenceDraftRead,abandonEvidence,original,getOrder,quoteView}
+}
+export function readableOrders(db,c,dependencies){
+ const service=createService(db,c,dependencies)
+ return db.prepare("SELECT id FROM wo_orders WHERE yard_id=? ORDER BY updated_at DESC,id").all(c.yard.id)
+  .map(({id})=>service.store.read(service.ctx,id))
 }
 export function workorderHomeDecisions(db,c,dependencies){
  return createService(db,c,dependencies).decisionSummaries()

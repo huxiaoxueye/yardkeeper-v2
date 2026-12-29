@@ -1,3 +1,4 @@
+import {homeMandate,readLedger} from './mandate-lifecycle.mjs'
 import {dispatchIssueResolution} from './issue-resolution.mjs'
 import {dispatchReports} from './report.mjs'
 import {dispatchWorkOrder,workorderHomeDecisions} from './workorder-http.mjs'
@@ -13,7 +14,7 @@ import { pathToFileURL } from 'node:url'
 import { openDb, tx, managerCandidates } from './db.mjs'
 import { createRequest, listRequests, detail, parseCommand, command, today } from './lifecycle.mjs'
 
-const VERSION='0.6.1'
+const VERSION='0.6.2'
 const roles = new Set(['owner','manager'])
 const workDependencies=()=>({serviceAuthorization,serviceScope,createAttachmentStore,decodeAttachmentBase64,validators:process.env.YK_ENABLE_JPEG==='1'?{...defaultMediaValidators,'image/jpeg':createPillowJpegValidator()}:defaultMediaValidators})
 const now=()=>new Date().toISOString()
@@ -125,11 +126,15 @@ function home(db,c) {
   const home={yard:c.yard,role:c.role,risks:c.role==='owner'?requests.filter(x=>x.needsAssignment).map(x=>({id:x.id,title:x.title,status:x.status,message:'责任管家未分配或资格变化，请联系核对'})):[],needsAssignmentCount:requests.filter(x=>x.needsAssignment).length,pending:c.role==='owner'?requests.filter(x=>x.allowedActions.includes('decide-reschedule')).map(x=>({id:x.id,title:x.title,status:x.status,proposalDate:x.proposalDate})):[],recentResults:[],
     nextArrangements:requests.filter(x=>x.scheduledDate).map(x=>({id:x.id,title:x.title,scheduledDate:x.scheduledDate,status:x.status,authorization:false})),
     todos:c.role==='manager'?todos:[],requestCount:queued.length,message:'尚无现场巡查记录；暂无数据不代表现场正常。已确认安排不等于开工或费用授权。',notificationState:'not-configured'}
-  return {...home,pending:[...home.pending,...workorderHomeDecisions(db,c,workDependencies())],risks:[...field.risks,...home.risks],recentResults:field.recentResults,nextArrangements:[...home.nextArrangements,...field.nextArrangements],todos:[...home.todos,...field.todos],message:field.recentResults.length?'仅显示有记录的实际观察；未查不等于正常。安排不等于开工或费用授权。':home.message}
+  return {...home,mandateSummary:homeMandate(db,c),pending:[...home.pending,...workorderHomeDecisions(db,c,workDependencies())],risks:[...field.risks,...home.risks],recentResults:field.recentResults,nextArrangements:[...home.nextArrangements,...field.nextArrangements],todos:[...home.todos,...field.todos],message:field.recentResults.length?'仅显示有记录的实际观察；未查不等于正常。安排不等于开工或费用授权。':home.message}
 }
 async function dispatch(db,demo,req,res) {
   const method=req.method
   const path=new URL(req.url,'http://localhost').pathname
+  if(path==='/api/mandate-lifecycle'||path==='/api/mandate-lifecycle/impact'){
+    if(method!=='GET'){req.resume();fail(405,'READ_ONLY','台账仅供查阅。')}
+    return send(res,200,readLedger(db,req,{context,fail,deps:workDependencies()},path.endsWith('/impact')))
+  }
   if(await dispatchIssueResolution(db,demo,req,res,{context,json,send,fail}))return
   if(await dispatchReports(db,demo,req,res,{context,json,send,fail}))return
   if(await dispatchWorkOrder(db,demo,req,res,{context,json,send,fail,...workDependencies()}))return

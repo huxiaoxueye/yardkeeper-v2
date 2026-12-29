@@ -22,7 +22,8 @@
     "pages/workorder-create/index",
     "pages/workorder-detail/index",
     "pages/workorder-quote/index",
-    "pages/reports/index"
+    "pages/reports/index",
+    "pages/mandate-lifecycle/index"
   ],
   "window": {
     "navigationBarTitleText": "院管家",

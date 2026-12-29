@@ -106,8 +106,8 @@ const load=async()=>{const p=newPage('pages/reports/index');await call(p,'onLoad
 const M=(path,body)=>direct(path,manager,'manager',yardId,body),O=(path,body)=>direct(path,owner,'owner',yardId,body)
 try{
  require(join(root,'app.js'));await call(app,'onLaunch',{})
- await run('R-UI01','23页注册、真实院落、巡查事实及原件准备，月报首页入口',async()=>{
-  const cfg=JSON.parse(readFileSync(join(root,'app.json'),'utf8'));assert.ok(cfg.pages.length>=23);assert.ok(cfg.pages.includes('pages/reports/index'))
+ await run('R-UI01','24页注册、真实院落、巡查事实及原件准备，月报首页入口',async()=>{
+  const cfg=JSON.parse(readFileSync(join(root,'app.json'),'utf8'));assert.ok(cfg.pages.length>=24);assert.ok(cfg.pages.includes('pages/mandate-lifecycle/index'));assert.ok(cfg.pages.includes('pages/reports/index'))
   await signIn('demo-manager');manager=app.session.snapshot();await signIn('demo-owner');owner=app.session.snapshot()
   const y=await direct('/api/onboarding',manager,'manager',null,{name:'QA 月报原件',ownerId:owner.identity.id});yardId=y.yard.id
   const z=(await M('/api/zones',{name:'QA 分区'})).zone
@@ -159,10 +159,43 @@ try{
   await call(p,'copyExport');assert.match(clip.at(-1),/contentDigest/);assert.ok(!clip.at(-1).includes(point.id))
   await call(p,'onHide');assert.equal(p._exportText,null)
  })
+ await run('LC-UI01','指定业主首页直达只读台账，核对日期和旧工单，迟到响应不跨院',async()=>{
+  const n=posts.length,home=await loadHome()
+  assert.equal(home.data.mandate.yardId,yardId)
+  await call(home,'ledger');assert.equal(routes.at(-1),'/pages/mandate-lifecycle/index?yardId='+yardId)
+  const p=newPage('pages/mandate-lifecycle/index')
+  await call(p,'onLoad',{yardId});await call(p,'onShow')
+  assert.equal(p.data.error,'');assert.equal(p.data.result.reports,1)
+  assert.equal(p.data.result.orders[0].id,wo.id)
+  assert.ok(p.data.result.orders[0].lines.some(x=>x.includes('210.00 元')))
+  assert.ok(p.data.result.access.includes('标签状态仅指定管家可查'))
+  await call(p,'chooseDate',data({},day(1)));assert.equal(p.data.result.cutoff,day(1))
+  holdPath='/api/mandate-lifecycle/impact'
+  const late=p.refresh()
+  try{
+   for(let i=0;i<200&&!releaseHold;i++)await new Promise(r=>setTimeout(r,5))
+   assert.ok(releaseHold)
+   app.session.select('yard-a','owner')
+  }finally{releaseHold?.();await late;await idle()}
+  assert.equal(p.data.result,null)
+  await call(p,'onShow');assert.ok(p.data.error);assert.equal(p.data.result,null)
+  await call(home,'onHide');assert.equal(home.data.mandate,null)
+  assert.equal(posts.length,n)
+  app.session.select(yardId,'owner')
+ })
  await run('R-UI05','跨院切换旧月报页不能复用来源、图片、报告',async()=>{
   const p=await load();await call(p,'openReport',data({id:report.id}));assert.ok(p.data.selected)
   await pick('demo-owner-other','owner','yard-b');await call(p,'onShow')
   assert.equal(p.data.blocked,true);assert.equal(p.data.selected,null);assert.deepEqual(p.data.reports,[])
+ })
+ await run('LC-UI02','管家只读页面刷新时撤权清空，无修改请求',async()=>{
+  await pick('demo-manager')
+  const n=posts.length,p=newPage('pages/mandate-lifecycle/index')
+  await call(p,'onLoad',{yardId});await call(p,'onShow')
+  assert.equal(p.data.error,'');assert.ok(p.data.result.access.some(x=>x.includes('院落总码')))
+  db.prepare("UPDATE memberships SET active=0 WHERE yard_id=? AND identity_id='demo-manager' AND role='manager'").run(yardId)
+  await call(p,'refresh');assert.equal(p.data.result,null);assert.ok(p.data.error)
+  await call(p,'onHide');assert.equal(p.data.yardName,'');assert.equal(posts.length,n)
  })
 }finally{await idle();await srv.close()}
 for(const row of rows)console.log(JSON.stringify(row))

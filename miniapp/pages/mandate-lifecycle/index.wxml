@@ -1,0 +1,37 @@
+<view class="screen">
+ <view class="eyebrow">{{yardName}} · 仅查阅</view>
+ <view class="headline">委托台账</view>
+ <view class="sub">核对日期只筛选未来安排，不改变委托或执行状态。到期不自动续约。</view>
+ <picker mode="date" value="{{date}}" bindchange="chooseDate"><view class="card">选择核对日 · {{date||'今天（北京时间）'}}</view></picker>
+ <button class="secondary" bindtap="refresh" disabled="{{loading}}">重新核对</button>
+ <view wx:if="{{loading}}" class="info">正在核对本院资料…</view>
+ <view wx:if="{{error}}" class="error">{{error}}</view>
+ <block wx:if="{{result}}">
+  <view class="card warning">
+   <view class="title">{{result.summary.title}}</view>
+   <view>{{result.current}}</view>
+   <view class="sub">取数 {{result.asOf}} · 仅本次快照，变动后请刷新</view>
+  </view>
+  <view wx:for="{{result.versions}}" wx:key="id" class="card">
+   <view class="title">{{item.title}}</view><view>{{item.period}}</view><view>{{item.signature}}</view>
+   <view class="item" wx:for="{{item.items}}" wx:for-item="line" wx:key="*this">{{line}}</view>
+  </view>
+  <view class="title">排程影响 · {{result.cutoff}} 起</view>
+  <view class="sub">按北京时间排序。仅列未来候选，其余安排保留原状态。</view>
+  <view wx:if="{{!result.plans.length}}" class="muted">暂无发生项记录</view>
+  <view class="card" wx:for="{{result.plans}}" wx:key="id"><view class="label">{{item.title}}</view><view wx:for="{{item.lines}}" wx:for-item="line" wx:key="*this">{{line}}</view></view>
+  <view class="title">未结请求与问题</view>
+  <view wx:if="{{!result.open.length}}" class="muted">暂无可见未结记录</view>
+  <view class="card" wx:for="{{result.open}}" wx:key="*this">{{item}}</view>
+  <view class="title">工单与原始费用</view>
+  <view class="card warning">上限、报价、预留和实支分别核对，不相加为应付金额。旧账是否继续办理须另行核实。</view>
+  <view wx:if="{{!result.orders.length}}" class="muted">暂无可见工单</view>
+  <view class="card" wx:for="{{result.orders}}" wx:key="id"><view class="label">{{item.title}}</view><view class="item" wx:for="{{item.lines}}" wx:for-item="line" wx:key="*this">{{line}}</view></view>
+  <view class="title">退出交接核对</view>
+  <view class="sub">已发布月报 {{result.reports}} 版。现持有人、实物与资料交还、凭据、签署、旧码及权限处置均待核实。</view>
+  <view wx:if="{{!result.custody.length}}" class="muted">无可见交接版本，不代表无物品</view>
+  <view class="card" wx:for="{{result.custody}}" wx:key="id"><view class="label">{{item.title}}</view><view wx:for="{{item.lines}}" wx:for-item="line" wx:key="*this">{{line}}</view></view>
+  <view class="title">指定成员与标签</view>
+  <view class="item" wx:for="{{result.access}}" wx:key="*this">{{item}}</view>
+ </block>
+</view>

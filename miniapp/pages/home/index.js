@@ -4,17 +4,17 @@ const { rows } = require('../../utils/view')
 const { chinaMinute,taskStatus }=require('../../utils/v03-planning-page')
 const { scanFromResult,scanRoute } = require('../../utils/scan')
 Page({
-  data:{ identityName:'', yardName:'', role:'', roleText:'', choices:[], choosing:false, noYards:false, loading:false, error:'', sections:[], requestCount:0, yardCount:0, signingOut:false, hasManager:false,needsAssignmentCount:0,planLoading:false,planItems:[],planCount:0,planPausedCount:0,planError:'' },
+  data:{ identityName:'', yardName:'', role:'', roleText:'', choices:[], choosing:false, noYards:false, loading:false, error:'', mandate:null,sections:[], requestCount:0, yardCount:0, signingOut:false, hasManager:false,needsAssignmentCount:0,planLoading:false,planItems:[],planCount:0,planPausedCount:0,planError:'' },
   onLoad(){ if(wx.hideShareMenu) wx.hideShareMenu() },
   onShow(){ this.refresh() },
-  onHide(){ this._seq=(this._seq||0)+1;this.setData({sections:[],loading:false,requestCount:0,planLoading:false,planItems:[],planCount:0,planPausedCount:0,planError:''}) },
+  onHide(){ this._seq=(this._seq||0)+1;this.setData({mandate:null,sections:[],loading:false,requestCount:0,planLoading:false,planItems:[],planCount:0,planPausedCount:0,planError:''}) },
   onPullDownRefresh(){ this.refresh().finally(()=>wx.stopPullDownRefresh()) },
   async refresh() {
     const seq=(this._seq||0)+1;this._seq=seq
     const session=getApp().session
     const s=session.snapshot()
     if (!s.token) { api.entry(); return }
-    this.setData({identityName:s.identity.name, yardName:s.context?s.context.yardName:'', role:s.context?s.context.role:'', roleText:roleLabel(s.context&&s.context.role), choices:contextOptions(s.yards), choosing:!s.context, noYards:s.yards.length===0, yardCount:s.yards.length,hasManager:s.yards.some(y=>y.roles.includes('manager')), sections:[],requestCount:0,needsAssignmentCount:0,planLoading:false,planItems:[],planCount:0,planPausedCount:0,planError:'',loading:!!s.context,error:''})
+    this.setData({identityName:s.identity.name, yardName:s.context?s.context.yardName:'', role:s.context?s.context.role:'', roleText:roleLabel(s.context&&s.context.role), choices:contextOptions(s.yards), choosing:!s.context, noYards:s.yards.length===0, yardCount:s.yards.length,hasManager:s.yards.some(y=>y.roles.includes('manager')), mandate:null,sections:[],requestCount:0,needsAssignmentCount:0,planLoading:false,planItems:[],planCount:0,planPausedCount:0,planError:'',loading:!!s.context,error:''})
     try {
       const me=await api.request('/api/me',{scope:'identity',snapshot:s})
       if(this._seq!==seq)return
@@ -32,12 +32,15 @@ Page({
         {key:'next',title:'下一次安排',empty:'暂无已登记的后续安排',items:rows(context.role==='owner'&&Array.isArray(home.nextArrangements)?home.nextArrangements.filter(v=>v.kind!=='task'):home.nextArrangements)}
       ]
       if(context.role==='manager') items.splice(2,0,{key:'todo',title:'本院今日工作',empty:'暂无已登记的今日工作',items:rows(home.todos)})
-      this.setData({sections:items,requestCount:Number(home.requestCount)||0,needsAssignmentCount:Number(home.needsAssignmentCount)||0,loading:false})
+      const summary=home.mandateSummary
+      const mandate=summary&&summary.yardId===context.yardId&&(!summary.version||summary.version.yardId===context.yardId)?
+        require('../../utils/mandate-ledger').summary(summary):null
+      this.setData({mandate,sections:items,requestCount:Number(home.requestCount)||0,needsAssignmentCount:Number(home.needsAssignmentCount)||0,loading:false})
       if(context.role==='owner')await this.loadPublishedPlans(fresh,seq)
     }catch(e) {
       if(this._seq!==seq||e.stale)return
       if(e.status===401){session.reset();api.entry();return}
-      this.setData({sections:[],requestCount:0,loading:false,error:api.issueText(e)})
+      this.setData({mandate:null,sections:[],requestCount:0,loading:false,error:api.issueText(e)})
     }
   },
   async loadPublishedPlans(s,seq){
@@ -66,6 +69,11 @@ Page({
       else this.setData({error:'这不是本系统可识别的点位码'})
     },fail:()=>this.setData({error:'未能扫码，可从点位清单查看标签。'})})
   },
+  ledger(){
+    const s=getApp().session.snapshot(),m=this.data.mandate
+    if(m&&s.context&&s.context.yardId===m.yardId&&s.context.role===this.data.role)
+      api.navigate('/pages/mandate-lifecycle/index?yardId='+encodeURIComponent(m.yardId))
+  },
   requests(){api.navigate('/pages/requests/index')},
   reports(){const s=getApp().session.snapshot();if(s.context&&['owner','manager'].includes(s.context.role)&&!this.data.loading&&!this.data.error)api.navigate('/pages/reports/index?yardId='+encodeURIComponent(s.context.yardId))},
   workorders(){const s=getApp().session.snapshot();if(s.context&&['owner','manager'].includes(s.context.role)&&!this.data.loading&&!this.data.error)api.navigate('/pages/workorders/index?yardId='+encodeURIComponent(s.context.yardId))},
@@ -86,6 +94,6 @@ Page({
     const session=getApp().session,s=session.snapshot()
     let revoked=false
     try {const r=await api.request('/api/logout',{scope:'identity',method:'POST',snapshot:s});revoked=r.ok===true} catch(_) {}
-    if(session.isCurrent(s)){ session.reset();this.setData({sections:[],choices:[],identityName:'',yardName:'',role:'',requestCount:0,signingOut:false,hasManager:false,planLoading:false,planItems:[],planCount:0,planPausedCount:0,planError:''}); if(revoked)api.entry(); else wx.showModal({title:'本机已退出',content:'未能确认服务器会话已撤销。请检查网络后再次登录。',showCancel:false,complete:()=>api.entry()}) }
+    if(session.isCurrent(s)){ session.reset();this.setData({mandate:null,sections:[],choices:[],identityName:'',yardName:'',role:'',requestCount:0,signingOut:false,hasManager:false,planLoading:false,planItems:[],planCount:0,planPausedCount:0,planError:''}); if(revoked)api.entry(); else wx.showModal({title:'本机已退出',content:'未能确认服务器会话已撤销。请检查网络后再次登录。',showCancel:false,complete:()=>api.entry()}) }
   }
 })

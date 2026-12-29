@@ -172,6 +172,13 @@ try{
   }
   const d=await getD();assert.equal(d.order.actualMinor,21000);assert.equal(d.order.expenseCount,2);assert.equal(d.order.authorization.reservedMinor,2000)
  })
+ await run('LC06','台账逐项保留改价和实支，不重复累计，不生成应付金额',async()=>{
+  const snapshot=ok(await get('/api/mandate-lifecycle/impact',oc)).impact.orders.find(o=>o.id===order.id)
+  assert.deepEqual(snapshot.quotes.map(q=>q.totalMinor),[18000,23000])
+  assert.equal(snapshot.actualMinor,21000);assert.equal(snapshot.expenses.length,2)
+  assert.equal(snapshot.authorization.reservedMinor,2000)
+  assert.equal(snapshot.unapprovedMinor,0);assert.equal(snapshot.payableMinor,undefined)
+ })
  await run('W-QA05','同点另一工单的证据不能代用；错误用途不能完工',async()=>{
   const src=await source(),w=await make(src.issue)
   const ref=src.photo.id
@@ -187,6 +194,9 @@ try{
  await run('W-QA06','质量已确认仍可费用异议；双方分开核账核对才释放20',async()=>{
   ok(await act('dispute',{reason:'QA 费用核对'},oc));let d=await getD()
   assert.equal(d.order.quality,'accepted');assert.equal(d.order.finance,'disputed')
+  const contested=ok(await get('/api/mandate-lifecycle/impact',mc)).impact.orders.find(o=>o.id===order.id)
+  assert.equal(contested.disputes.length,1);assert.equal(contested.financePending,true)
+  assert.equal(contested.finance,'disputed');assert.equal(contested.quality,'accepted')
   const ref=await evidence('reconciliation'),resolutionRef=await evidence('dispute-resolution')
   const rec=ok(await act('reconcile',{actualTotalMinor:21000,evidenceRef:ref,resolutionRef})).receipt
   assert.equal((await getD()).order.authorization.reservedMinor,2000)
@@ -196,6 +206,14 @@ try{
   ok(await act('close'));assert.equal((await getD()).order.state,'closed')
  })
 
+ await run('LC07','旧工单结清记录、释放额与问题未结分别读取',async()=>{
+  const impact=ok(await get('/api/mandate-lifecycle/impact',oc)).impact
+  const closed=impact.orders.find(o=>o.id===order.id)
+  assert.equal(closed.authorization.releasedMinor,2000);assert.equal(closed.authorization.reservedMinor,0)
+  assert.equal(closed.group,'history');assert.equal(closed.financePending,false)
+  assert.ok(closed.accounts.some(a=>a.totalMinor===21000&&a.confirmedAt))
+  assert.ok(impact.issues.some(i=>i.id===closed.issueId))
+ })
  await run('W-QA08','过期报价不可批准；过期草稿须主动放弃保留原件',async()=>{
   const src=await source(),w=await make(src.issue)
   const q=await quote(scope,lines,new Date(Date.now()+2500).toISOString(),w.id)

@@ -1,4 +1,4 @@
-# 院管家 V2 v0.5.4 API（本地演示；非微信联调）
+# 院管家 V2 v0.6.2 API（本地演示；非微信联调）
 
 - Node.js 24+，SQLite 单实例；演示数据库与非演示数据库严格分离。
 - 所有响应为 JSON，成功返回对应对象，失败 `{error:{code,message}}`；`Cache-Control: no-store`。
@@ -270,3 +270,12 @@ GET /api/mandates 的 versions 原样保留。并列返回 frequencyReviews，�
 - 同一事务建立版本、清点、接收原件、绑定点位与提交人。不得提交已有附件 ID。更正须另建版本，不继承照片。版本 evidence 按点位编号排序，每项含 id、yardId、handoverId、pointId、uploadedBy、sha256、bytes、mimeType、receivedAt。保管物责任人仍由对应 custody 行记录，拍照提交人不自动承担实物保管责任。
 - 有照片时，提交、确认、退回须同时传 expectedContentRevision 和按读回顺序排列的 expectedEvidenceIds。照片缺失、摘要错误、版本或列表不符均停止。无照片旧版保留空数组。提交编号重试返回原回执，当前状态以重新查询为准。
 - GET /api/handover/:id/evidence/:attachmentId/original 在当前院和角色下重核指定身份、状态、唯一关联与字节摘要，响应 private, no-store。业主无权读取草稿及被覆盖的草稿。未提供公开入口、公开预览、跨业务复用、生产微信身份及现场签认。未完成真机相机、弱网、进程终止及临时文件清理验证。
+
+## 委托台账（v0.6.2）
+
+首页 GET /api/home 的 mandateSummary 仅向当前院落指定且仍具相应角色的业主或管理方提供，其他人得到 null。下列接口沿用当前登录身份、角色和选院，未获授权时拒绝读取。
+
+- GET /api/mandate-lifecycle 返回当前摘要、授权判断、上海日期、距期限结束的自然日差与委托版本历史。未确认或日期未知时不推定有效期。
+- GET /api/mandate-lifecycle/impact 可传单个 date（YYYY-MM-DD，默认上海今天，不接受过去日期）。额外返回 impact，其中包含排程、未结请求和问题、工单原始费用、交接记录、指定成员、标签和已发布报告版数。标签仅管理方可见。金额字段 Minor 以分计。
+
+核对日仅用于区分未来安排，不模拟未来权限。页面应在重新进入或切院后重新读取。
