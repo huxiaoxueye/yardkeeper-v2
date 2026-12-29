@@ -3,7 +3,7 @@ const H=require('../../utils/inspection')
 const {orderState}=require('../../utils/v04-workorder')
 const {cameraPhoto,readCandidate}=require('../../utils/photo-transfer')
 const {materializeOriginal,erase,purge}=require('../../utils/private-original')
-const initial=()=>({yardName:'',sourceText:'',point:null,configs:[],configPicker:[],candidates:[],issues:[],latest:null,history:[],historyError:'',tasks:[],linkChoices:[],privateOriginal:null,canObserve:false,manualConfirmed:false,replayOnly:false,loading:true,blocked:false,mismatch:false,mode:'observe',issue:null,form:H.defaultForm(),activeConfig:null,photoRows:[],resultOptions:H.RESULT_OPTIONS,busy:false,pending:false,error:'',receipt:null,aux:null,auxPending:false,auxReason:'',auxTaskId:''})
+const initial=()=>({yardName:'',sourceText:'',scanContext:false,point:null,configs:[],configPicker:[],candidates:[],issues:[],latest:null,history:[],historyError:'',tasks:[],linkChoices:[],privateOriginal:null,canObserve:false,manualConfirmed:false,replayOnly:false,loading:true,blocked:false,mismatch:false,mode:'observe',issue:null,form:H.defaultForm(),activeConfig:null,photoRows:[],resultOptions:H.RESULT_OPTIONS,busy:false,pending:false,error:'',receipt:null,aux:null,auxPending:false,auxReason:'',auxTaskId:'',resolveDraft:null,resolveReason:'',resolveConfirmed:false,resolvePending:false,resolutionDetail:null})
 function eventId(e,name){return e&&e.currentTarget&&e.currentTarget.dataset&&e.currentTarget.dataset[name]}
 const statusPhoto=s=>({captured:'待上传',uploading:'正在上传',failed:'未确认，请重试',uploaded:'已收到照片回执'})[s]||'状态待核对'
 function version(v){return v&&Number.isSafeInteger(v.version)&&v.version>=1}
@@ -17,11 +17,12 @@ Page({
  active(s=this.s,seq=this._seq){return !!(this.expected&&H.actualContext(s,this.expected)&&this.session.isCurrent(s)&&seq===this._seq&&!this.positionMismatch)},
  contextKey(mode='observe',issueId=''){const e=this.expected;return '__v03b:'+JSON.stringify([e.pointId,e.source,e.scanCode,mode,issueId])},
  auxKey(){return this.contextKey('aux','')},
+ resolveKey(){return this.contextKey('resolve','')},
  async load(receipt=null){
   this.clearOriginal();const seq=(this._seq||0)+1;this._seq=seq
   const s=this.session.snapshot();this.s=s
   const e=this.expected
-  this.setData({...initial(),yardName:s.context&&s.context.yardName||'',sourceText:e&&e.source==='scan'?'扫码入口 · 每次提交再次核验标签':'明确手工选择点位 · 非扫码',receipt})
+  this.setData({...initial(),yardName:s.context&&s.context.yardName||'',scanContext:e?.source==='scan',sourceText:e&&e.source==='scan'?'扫码入口 · 每次提交再次核验标签':'明确手工选择点位 · 非扫码',receipt})
   if(!e||!H.actualContext(s,e)||this.positionMismatch){this.setData({blocked:true,mismatch:!!this.positionMismatch,loading:false,error:'当前位置或身份不符，停止写入。请返回重新核对。'});return}
   try{
    await purge(wx)
@@ -38,10 +39,11 @@ Page({
    if(H.opaque(selectedTask)&&d.tasks.some(v=>v.id===selectedTask))d.tasks=[...d.tasks].sort((a,b)=>(b.id===selectedTask)-(a.id===selectedTask))
    this.setData({point:{...d.point,statusText:H.resultText(d.point.status)},history:d.history.map(v=>this.observationView(v)),configs:d.configs,configPicker:[{label:'临时报事 / 不指定服务'},...d.configs.map(x=>({label:x.serviceCode}))],candidates:d.candidates,latest:d.latest?this.observationView(d.latest):null,
     tasks:d.tasks.map(t=>({...t,canReview:H.list(t.allowedActions).includes('review'),canReturn:H.list(t.allowedActions).includes('return'),stateText:({'scheduled':'已安排','in-progress':'进行中','review-pending':'待复核','reviewed':'已复核','not-inspected':'未检查','paused':'已暂停'})[t.state]||'状态待核对'})),linkChoices:d.latest?d.tasks.filter(t=>H.list(d.latest.candidates).includes(t.id)&&['scheduled','in-progress'].includes(t.state)):[],
-    issues:d.issues.map(i=>({...i,orderLink:H.opaque(i.orderId)&&i.workOrder?.id===i.orderId&&version(i.workOrder)&&orderState(i.workOrder.status)!=='状态待核对'?{id:i.orderId,statusText:orderState(i.workOrder.status),version:i.workOrder.version}:null,statusText:H.issueText(i.status||i.state),canProgress:H.list(i.allowedActions).includes('progress'),pending:!!(this.session.getDraft(this.contextKey('progress',i.id))||{}).command})),
+    issues:d.issues.map(i=>({...i,canResolve:e.role==='manager'&&e.source==='manual'&&H.list(i.allowedActions).includes('resolve')&&['open','monitoring','linked-work','reported','triaged'].includes(i.status)&&H.opaque(i.orderId)&&i.workOrder?.id===i.orderId&&i.workOrder.status==='closed'&&version(i.workOrder)&&version(i),orderLink:H.opaque(i.orderId)&&i.workOrder?.id===i.orderId&&version(i.workOrder)&&orderState(i.workOrder.status)!=='状态待核对'?{id:i.orderId,statusText:orderState(i.workOrder.status),version:i.workOrder.version}:null,statusText:H.issueText(i.status||i.state),canProgress:H.list(i.allowedActions).includes('progress'),pending:!!(this.session.getDraft(this.contextKey('progress',i.id))||{}).command})),
     canObserve:d.canObserve&&e.role==='manager',manualConfirmed:e.source==='scan'||!!this.manualConfirmed,loading:false})
    this.restore(mode,issueId)
    if(this.session.getDraft(this.auxKey()))this.restoreAux()
+   const resolve=this.session.getDraft(this.resolveKey());if(resolve){this.setData({resolveDraft:{issueId:resolve.issueId,orderId:resolve.body.orderId,issueVersion:resolve.body.expectedIssueVersion,orderVersion:resolve.body.expectedOrderVersion},resolveReason:resolve.body.reason,resolveConfirmed:true,resolvePending:true,error:'原问题结案结果未确认，请按原编号重新核对。'})}
   }catch(err){
    if(!this.active(s,seq)||err.stale)return
    // No automatic fallback to hand-selected point when a scanned label is invalid.
@@ -71,7 +73,7 @@ Page({
   if(this.record&&this.active()&&this.key)this.session.saveDraft(this.key,{...this.record,form:{...this.record.form},photos:this.record.photos.map(p=>({...p}))})
  },
  canWrite(){return !!(this.active()&&this.data.canObserve&&!this.data.loading&&!this.data.blocked&&!this.data.mismatch&&this.data.manualConfirmed)},
- editable(){return this.canWrite()&&!this.data.busy&&!this.data.pending&&!this.data.auxPending},
+ editable(){return this.canWrite()&&!this.data.busy&&!this.data.pending&&!this.data.auxPending&&!this.data.resolvePending},
  fail(e){this.setData({error:typeof e==='string'?e:api.issueText(e)})},
  confirmManual(){if(this.expected&&this.expected.source==='manual'&&this.active()&&!this.data.blocked&&this.data.point){this.manualConfirmed=true;this.setData({manualConfirmed:true})}},
  mismatch(){if(!this.data.busy&&!this.data.pending&&!this.data.auxPending){this.positionMismatch=true;this._seq++;this.setData({mismatch:true,blocked:true,canObserve:false,error:'位置不符，已停止此页写入。请返回重新扫码或核对标签；错误标签应从标签管理停用换发。'})}},
@@ -162,7 +164,7 @@ Page({
   this.save();this.sync();this.setData({error:'已移出本次引用，未删除或修改服务端可能已保留的原件。'})
  },
  async submit(){
-  if((!this.canWrite()&&!(this.data.replayOnly&&this.active()&&this.record&&this.record.command))||this.data.busy||this.data.auxPending)return
+  if((!this.canWrite()&&!(this.data.replayOnly&&this.active()&&this.record&&this.record.command))||this.data.busy||this.data.auxPending||this.data.resolvePending)return
   const s=this.s,seq=this._seq
   this.setData({busy:true,error:'',receipt:null})
   try{
@@ -262,7 +264,7 @@ Page({
   if(old){const o=H.list(this.details&&this.details.history).find(v=>v.id===old.aux.observationId)||(this.details&&this.details.latest);this.setData({aux:old.aux,linkChoices:o?this.details.tasks.filter(t=>H.list(o.candidates).includes(t.id)&&['scheduled','in-progress'].includes(t.state)):[],auxPending:true,auxReason:old.body.reason||'',auxTaskId:old.body.taskId||'',error:'原补正、复核或关联提交尚未核实，请按原编号重试。'})}
  },
  async submitAux(){
-  if(!this.canWrite()||this.data.busy||this.data.pending)return
+  if(!this.canWrite()||this.data.busy||this.data.pending||this.data.resolvePending)return
   const s=this.s,seq=this._seq,key=this.auxKey()
   let entry=this.session.getDraft(key)
   if(!entry){
@@ -300,6 +302,76 @@ Page({
    this.session.clearDraft(key)
    await this.load(receipt);if(this.active())this.setData({receipt})
   }catch(err){if(this.active(s,seq)&&!err.stale){if([400,422].includes(err.status)||(err.status===409&&['STATE_CONFLICT','VERSION_CONFLICT'].includes(err.code))){this.session.clearDraft(key);this.setData({busy:false,auxPending:false,error:api.issueText(err)+' 请刷新版本后重新明确操作。'})}else this.setData({busy:false,error:api.issueText(err)+' 原提交编号保留，请核对后重试。'})}}
+ },
+ resolveAvailable(id){
+  const issue=this.details?.issues.find(x=>x.id===id&&H.objectInPoint(x,this.expected))
+  return issue&&['open','monitoring','linked-work','reported','triaged'].includes(issue.status)&&H.list(issue.allowedActions).includes('resolve')&&H.opaque(issue.orderId)&&issue.workOrder?.id===issue.orderId&&issue.workOrder.status==='closed'&&version(issue.workOrder)&&version(issue)?issue:null
+ },
+ async checkedResolutionSource(i,s,seq){
+  const [ir,wr]=await Promise.all([api.request('/api/issues/'+encodeURIComponent(i.id),{snapshot:s}),api.request('/api/work-orders/'+encodeURIComponent(i.orderId),{snapshot:s})])
+  if(!this.active(s,seq))return null
+  const issue=ir?.issue,o=wr?.order
+  if(ir?.yardId!==this.expected.yardId||!H.objectInPoint(issue,this.expected)||issue.id!==i.id||issue.orderId!==i.orderId||issue.workOrder?.id!==i.orderId||issue.workOrder.status!=='closed'||wr?.yardId!==this.expected.yardId||!H.objectInPoint(o,this.expected)||o.id!==i.orderId||o.issueId!==i.id||o.state!=='closed'||!version(o)||!version(issue)||o.version!==issue.workOrder.version)throw Error('问题或同源工单的实际详情、归属或关闭状态无法核实。')
+  return {issue,order:o}
+ },
+ async chooseResolve(e){
+  if(!this.editable()||this.expected.role!=='manager'||this.expected.source!=='manual'||this.data.aux)return
+  const i=this.resolveAvailable(eventId(e,'id'));if(!i)return
+  const s=this.s,seq=this._seq;this.setData({busy:true,error:''})
+  try{const current=await this.checkedResolutionSource(i,s,seq);if(!current)return;const v=current.issue,o=current.order;if(v.version!==i.version||o.version!==i.workOrder.version||!H.list(v.allowedActions).includes('resolve'))throw Error('问题或工单版本/操作资格已变化，请刷新。')
+   this.setData({busy:false,resolveDraft:{issueId:v.id,orderId:o.id,issueVersion:v.version,orderVersion:o.version},resolveReason:'',resolveConfirmed:false,resolutionDetail:null,receipt:null,error:''})
+  }catch(err){if(this.active(s,seq)&&!err.stale)this.setData({busy:false,error:api.issueText(err)})}
+ },
+ editResolve(e){if(this.editable()&&this.data.resolveDraft)this.setData({resolveReason:e.detail.value,resolveConfirmed:false})},
+ confirmResolve(e){if(this.editable()&&this.data.resolveDraft)this.setData({resolveConfirmed:H.list(e.detail.value).includes('confirm')})},
+ cancelResolve(){if(this.editable())this.setData({resolveDraft:null,resolveReason:'',resolveConfirmed:false})},
+ validResolution(x,issueId,orderId){
+  const r=x?.resolution
+  return x?.yardId===this.expected.yardId&&H.objectInPoint(r,this.expected)&&H.opaque(r.id)&&r.issueId===issueId&&r.orderId===orderId&&r.status==='resolved'&&H.opaque(r.actorId)&&Number.isSafeInteger(r.issueVersion)&&r.issueVersion>=1&&Number.isSafeInteger(r.orderVersion)&&r.orderVersion>=1&&!!H.text(r.reason)&&typeof r.confirmedAt==='string'&&Number.isFinite(Date.parse(r.confirmedAt))&&typeof r.sourceDigest==='string'&&/^[a-f0-9]{64}$/.test(r.sourceDigest)
+ },
+ async submitResolve(){
+  if(!this.canWrite()||this.expected.role!=='manager'||this.expected.source!=='manual'||this.data.busy||this.data.pending||this.data.auxPending)return
+  const s=this.s,seq=this._seq,key=this.resolveKey();let p=this.session.getDraft(key)
+  if(!p){
+   const d=this.data.resolveDraft,i=d&&this.resolveAvailable(d.issueId),reason=H.text(this.data.resolveReason)
+   if(!i||i.version!==d.issueVersion||i.orderId!==d.orderId||i.workOrder.version!==d.orderVersion||!reason||reason.length>1000||!this.data.resolveConfirmed){this.fail('须核对实际问题及已关闭工单、填写真实原因并明确确认。');return}
+   p={issueId:d.issueId,body:{orderId:d.orderId,expectedIssueVersion:d.issueVersion,expectedOrderVersion:d.orderVersion,reason,confirm:true,clientRequestId:api.requestId()}}
+   this.session.saveDraft(key,p)
+  }
+  this.setData({busy:true,resolvePending:true,error:'',receipt:null})
+  try{
+   // Fresh point and scan permission before any attempt, including same-key retries.
+   const point=await api.request('/api/points/'+encodeURIComponent(this.expected.pointId)+(this.expected.source==='scan'?'?scanCode='+encodeURIComponent(this.expected.scanCode):''),{snapshot:s})
+   if(!this.active(s,seq))return
+   const checked=H.pointReply(point,this.expected),target=checked.issues.find(i=>i.id===p.issueId)
+   if(!target||target.orderId!==p.body.orderId||target.workOrder?.id!==p.body.orderId||target.workOrder.status!=='closed'||(!H.list(target.allowedActions).includes('resolve')&&target.status!=='resolved'))throw Error('当前问题、工单或操作资格无法核对。')
+   const checkedSource=await this.checkedResolutionSource(target,s,seq);if(!checkedSource)return
+   if(checkedSource.issue.status!=='resolved'&&(checkedSource.issue.version!==p.body.expectedIssueVersion||checkedSource.order.version!==p.body.expectedOrderVersion||!H.list(checkedSource.issue.allowedActions).includes('resolve')))throw Object.assign(Error('实际版本或资格已变化，请刷新。'),{status:409,code:'RESOLUTION_CONFLICT'})
+   const path='/api/issues/'+encodeURIComponent(p.issueId)
+   const x=await api.request(path+'/resolve',{snapshot:s,method:'POST',data:p.body})
+   if(!this.active(s,seq))return
+   if(!this.validResolution(x,p.issueId,p.body.orderId)||x.resolution.issueVersion!==p.body.expectedIssueVersion||x.resolution.orderVersion!==p.body.expectedOrderVersion||x.resolution.reason!==p.body.reason||x.resolution.actorId!==s.identity.id)throw Error('结案回执与原编号、人员或双方版本不符。')
+   const now=await api.request(path+'/resolution',{snapshot:s})
+   if(!this.active(s,seq))return
+   if(!this.validResolution(now,p.issueId,p.body.orderId)||!['id','issueVersion','orderVersion','sourceDigest','actorId','reason','confirmedAt'].every(k=>now.resolution[k]===x.resolution[k]))throw Error('尚未核对到真实结案记录。')
+   const actual=await api.request(path,{snapshot:s})
+   if(!this.active(s,seq))return
+   if(actual?.yardId!==this.expected.yardId||!H.objectInPoint(actual.issue,this.expected)||actual.issue.id!==p.issueId||actual.issue.status!=='resolved'||actual.issue.orderId!==p.body.orderId)throw Error('问题当前状态尚未核实。')
+   this.session.clearDraft(key)
+   await this.load();if(this.active()&&!this.data.blocked&&this.details?.issues.some(i=>i.id===p.issueId&&i.status==='resolved'))this.setData({resolutionDetail:now.resolution,receipt:{kind:'issue-resolution',id:now.resolution.id,issueId:p.issueId}})
+  }catch(err){
+   if(!this.active(s,seq)||err.stale)return
+   if(err.status===409&&err.code==='RESOLUTION_CONFLICT'||err.status===400&&err.code==='INVALID_RESOLUTION'){
+    this.session.clearDraft(key);this.setData({resolvePending:false,resolveDraft:null,resolveReason:'',resolveConfirmed:false,busy:false,error:api.issueText(err)+' 请刷新后重新核对，未确认成功。'})
+   }else this.setData({busy:false,error:api.issueText(err)+' 未确认成功；原提交编号及理由保留。'})
+  }
+ },
+ async openResolution(e){
+  if(!this.active()||this.data.loading||this.data.blocked||this.data.busy||this.data.resolvePending)return
+  const i=this.details?.issues.find(x=>x.id===eventId(e,'id')&&x.status==='resolved'&&H.opaque(x.orderId)&&x.workOrder?.id===x.orderId&&H.objectInPoint(x,this.expected))
+  if(!i)return
+  const s=this.s,seq=this._seq;this.setData({busy:true,error:'',resolutionDetail:null})
+  try{const x=await api.request('/api/issues/'+encodeURIComponent(i.id)+'/resolution',{snapshot:s});if(!this.active(s,seq))return;if(!this.validResolution(x,i.id,i.orderId))throw Error('结案记录归属无法核实。');this.setData({busy:false,resolutionDetail:x.resolution})}catch(err){if(this.active(s,seq)&&!err.stale)this.setData({busy:false,error:api.issueText(err)})}
  },
  home(){api.home()},
  openLinkedOrder(e){

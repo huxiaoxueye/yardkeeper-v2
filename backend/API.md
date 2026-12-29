@@ -1,4 +1,4 @@
-# 院管家 V2 v0.5.1 API（本地演示；非微信联调）
+# 院管家 V2 v0.5.2 API（本地演示；非微信联调）
 
 - Node.js 24+，SQLite 单实例；演示数据库与非演示数据库严格分离。
 - 所有响应为 JSON，成功返回对应对象，失败 `{error:{code,message}}`；`Cache-Control: no-store`。
@@ -239,3 +239,11 @@ Node24：
 - GET /api/today 原有请求 items/counts 原样保留。fieldTasks 为有效管家本人 assignee 或 backup 的真实任务发生项，包含 id、yardId、yard:{id,name}、pointId、pointName、serviceCode、originSlot、slot、state、version、assignmentRole、qualification、category、nextAction、overdue、allowedActions。中国业务日当天和此前未结项，以及未来的暂停、未检及待复核状态保留；未来正常排程不计入今日。无需 X-Yard-Id。
 - fieldTaskCounts 分开统计 needsExecution、needsReview、notInspected、paused、qualificationReview、backupSupport、overdue；暂停不计执行或逾期。委托失效、配置无效或主要负责人失效时须核对；替补不因展示而自动接管。历史任务不删除，不新增执行/审批权限。
 - 当前院问题详情及首页风险里的 orderId 和 workOrder:{id,status,version} 只有拥有该工单现行读取资格才有值，否则均为 null；工单状态和问题状态各自独立，关单不关闭问题。无数据库结构变动，仍 schema 7。
+
+## v0.5.2 明确问题结案（独立事件、schema 8）
+- 工单关闭不会自动关闭问题。当前有效指定管家通过问题详情返回的 `allowedActions` 中 `resolve` 发起独立核实；该提示仅表示存在可进入核对的已关闭工单，并非最终批准。需读取当前问题与真实工单版本，明确检查原因及确认。
+- POST /api/issues/:id/resolve JSON {orderId,expectedIssueVersion,expectedOrderVersion,reason,confirm:true,clientRequestId}，以本院 manager 角色提交；成功201，签署者仍具资格的相同编号及相同内容重放200，不重复结案；版本、已结案、工单未闭/取消、证据不完整等409，资格不足403。
+- GET /api/issues/:id/resolution 返回 {yardId,resolution}，其中 resolution:{id,yardId,issueId,orderId,pointId,actorId,issueVersion,orderVersion,reason,confirmedAt,sourceDigest,status:'resolved'}。当前没有结案或无现行工单读取资格时404；同院其他有权读问题者可见 resolved 状态，但不可由此取得无权读的工单编号。POST回执同字段另含 replayed。
+- 必须有同院同点真实异常来源、同源已关闭工单、完工质量认可、费用已结清或明确无费、未清授权额度为0、无未结费用争议、同院归属实际原件完整性校验。明确确认并不证明现场真实性、正式签字或付款完成。
+- 问题原始行及证据保留；独立事件使 GET 问题（含工单详情）显示 resolved，已结案不再计当前风险及新生成月报未结；旧已发布月报和原始观察不回写。已结案禁补进展/附加新异常、不可直接撤销结案或补正结案来源；发现新问题另报。无工单风险接受、取消工单结案、已结案更正/重开需另行明确业务规则，均未实现。无新增收费、在线支付或实际签字。
+- 数据库迁移 schema8 保留前1至7迁移和原数据。旧版本拒绝打开新库。备份仍使用全库一致性校验。真实旧tag迁移、原件和旧月报保持独立验收。

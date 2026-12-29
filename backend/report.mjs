@@ -137,7 +137,7 @@ export function buildReportSnapshot(db,yard,month,at,fail=(s,c,m)=>{throw Error(
   }else if(!taskTerminal.has(r.state)&&taskDate<today)counts.overdueCarryoverTasks++
   addItem('task',r.id,'',{pointId:r.point_id,serviceCode:r.service_code,originSlot:r.origin_slot,currentSlot:r.current_slot,state:r.state,version:r.version,plannedInMonth:sameMonth,currentLinkedObservationIds:liveLinks,noObservation:!liveLinks.length,carryover:!sameMonth})
  }
- const issues=db.prepare('SELECT id,point_id,priority,status,created_at,updated_at,version FROM issues WHERE yard_id=? AND created_at<? AND created_at<=? ORDER BY created_at,id').all(yard,b.endUtc,at)
+ const issues=db.prepare("SELECT i.id,i.point_id,i.priority,CASE WHEN r.id IS NOT NULL THEN 'resolved' ELSE i.status END AS status,i.created_at,i.updated_at,i.version FROM issues i LEFT JOIN issue_resolutions r ON r.yard_id=i.yard_id AND r.issue_id=i.id WHERE i.yard_id=? AND i.created_at<? AND i.created_at<=? ORDER BY i.created_at,i.id").all(yard,b.endUtc,at)
  for(const r of issues){
   const createdThisMonth=inUtc(r.created_at,b),open=!terminalIssues.has(r.status)
   if(createdThisMonth){counts.newIssues++;if(!open)counts.newIssuesResolvedBySnapshot++}

@@ -1,3 +1,4 @@
+import {issueStatus,resolutionRow,sourceLocked} from './issue-resolution.mjs'
 import {createHash,randomUUID} from 'node:crypto'
 import {attachmentSql,AttachmentError,createAttachmentStore,decodeAttachmentBase64,defaultMediaValidators} from './attachments.mjs'
 import {createPillowJpegValidator} from './pillow-jpeg.mjs'
@@ -190,7 +191,7 @@ export function lastObservedStatus(db,yard,p,fallback='not-recorded'){
 // Current authorized private summaries; no inferred normality or completed work.
 export function observationHome(db,c){
  const yard=c.yard.id
- const risks=db.prepare("SELECT i.id,i.yard_id,i.point_id,p.name,i.priority,i.status,i.description,i.updated_at FROM issues i JOIN points p ON p.yard_id=i.yard_id AND p.id=i.point_id WHERE i.yard_id=? ORDER BY CASE i.priority WHEN 'urgent' THEN 0 WHEN 'abnormal' THEN 1 ELSE 2 END,i.updated_at DESC LIMIT 20").all(yard).map(r=>({id:r.id,pointId:r.point_id,title:r.name,priority:r.priority,status:r.status,message:r.description,updatedAt:r.updated_at,kind:'issue',...issueOrderLink(db,r,c)}))
+ const risks=db.prepare("SELECT i.id,i.yard_id,i.point_id,p.name,i.priority,i.status,i.description,i.updated_at FROM issues i JOIN points p ON p.yard_id=i.yard_id AND p.id=i.point_id WHERE i.yard_id=? AND NOT EXISTS(SELECT 1 FROM issue_resolutions r WHERE r.yard_id=i.yard_id AND r.issue_id=i.id) ORDER BY CASE i.priority WHEN 'urgent' THEN 0 WHEN 'abnormal' THEN 1 ELSE 2 END,i.updated_at DESC LIMIT 20").all(yard).map(r=>({id:r.id,pointId:r.point_id,title:r.name,priority:r.priority,status:r.status,message:r.description,updatedAt:r.updated_at,kind:'issue',...issueOrderLink(db,r,c)}))
  const recentResults=db.prepare("SELECT o.*,p.name FROM inspection_observations o JOIN points p ON p.yard_id=o.yard_id AND p.id=o.point_id WHERE o.yard_id=? AND o.status='active' ORDER BY o.submitted_at DESC,o.id LIMIT 20").all(yard).map(r=>({id:r.id,pointId:r.point_id,title:r.name,status:r.result,result:r.result,observedAt:r.observed_at,businessDate:r.business_date,submittedAt:r.submitted_at,attachmentIds:observationView(db,r).attachmentIds,kind:'observation'}))
  const scheduled=db.prepare("SELECT t.*,p.name FROM task_occurrences t JOIN points p ON p.yard_id=t.yard_id AND p.id=t.point_id WHERE t.yard_id=? AND t.state IN('scheduled','in-progress','review-pending','not-inspected') ORDER BY t.current_slot,t.id").all(yard)
  const relevant=scheduled.filter(r=>c.role==='owner'||r.assignee_id===c.i.id||taskAccess(db,c,r).allowedActions.length)
@@ -204,13 +205,15 @@ function observationView(db,r,c=null){
  const allowedActions=[]
  if(c?.role==='manager'&&r.status==='active'){
   const designated=db.prepare('SELECT manager_id FROM onboarding_yards WHERE yard_id=?').get(r.yard_id)
-  if(c.i.id===r.actor_id||c.i.id===designated?.manager_id)allowedActions.push('correct')
+  if(!sourceLocked(db,r.yard_id,r.id)&&(c.i.id===r.actor_id||c.i.id===designated?.manager_id))allowedActions.push('correct')
   if(c.i.id===r.actor_id&&!link&&JSON.parse(r.candidate_ids_json).some(tid=>!db.prepare('SELECT 1 FROM inspection_links WHERE yard_id=? AND observation_id=? AND occurrence_id=?').get(r.yard_id,r.id,tid)&&candidatesFor(db,c,r.point_id,r.service_code,r.business_date).some(t=>t.id===tid)))allowedActions.push('link')
  }
  return {allowedActions,id:r.id,yardId:r.yard_id,pointId:r.point_id,actorId:r.actor_id,role:r.role,source:r.source,result:r.result,serviceCode:r.service_code,configId:r.config_id,problemOption:r.problem_option,note:r.note,reading:r.reading_value,readingUnit:r.reading_unit,observedAt:r.observed_at,businessDate:r.business_date,submittedAt:r.submitted_at,backfillReason:r.backfill_reason,safeReason:r.safe_reason,recheckDate:r.recheck_date,status:r.status,version:r.version,candidates:JSON.parse(r.candidate_ids_json),matching:link?(link.source==='auto'?'auto-linked':'manually-linked'):(r.matching==='auto-linked'?'needs-selection':r.matching),taskId:link?.occurrence_id??null,attachmentIds:attachments}
 }
 function issueView(db,r,c=null,includeOrder=false){
- return {...(includeOrder?issueOrderLink(db,r,c):{}),allowedActions:c?.role==='manager'?['progress']:[],id:r.id,yardId:r.yard_id,pointId:r.point_id,priority:r.priority,status:r.status,description:r.description,assignedId:r.assigned_id,createdAt:r.created_at,updatedAt:r.updated_at,version:r.version,
+ const resolved=!!resolutionRow(db,r.yard_id,r.id),link=includeOrder?issueOrderLink(db,r,c):{},actions=c?.role==='manager'&&!resolved?['progress']:[]
+ if(includeOrder&&!resolved&&c?.role==='manager'&&link.workOrder?.status==='closed'&&db.prepare('SELECT 1 FROM onboarding_yards WHERE yard_id=? AND manager_id=?').get(r.yard_id,c.i.id))actions.push('resolve')
+ return {...link,allowedActions:actions,id:r.id,yardId:r.yard_id,pointId:r.point_id,priority:r.priority,status:issueStatus(db,r),description:r.description,assignedId:r.assigned_id,createdAt:r.created_at,updatedAt:r.updated_at,version:r.version,
  sources:db.prepare('SELECT id,observation_id AS observationId,kind,actor_id AS actorId,at,note FROM issue_sources WHERE yard_id=? AND issue_id=? ORDER BY at,id').all(r.yard_id,r.id),
  progress:db.prepare('SELECT id,actor_id AS actorId,at,text FROM issue_progress WHERE yard_id=? AND issue_id=? ORDER BY at,id').all(r.yard_id,r.id),
  attachmentIds:db.prepare("SELECT DISTINCT attachment_id FROM attachment_links WHERE yard_id=? AND object_type='issue' AND object_id=? ORDER BY attachment_id").all(r.yard_id,r.id).map(x=>x.attachment_id)}
@@ -309,7 +312,7 @@ export async function dispatchObservation(db,demo,req,res,{context,json,send,fai
      const live=observationView(db,o,c)
      if(o.version!==stored.observation.version||JSON.stringify(live.allowedActions)!==JSON.stringify(stored.observation.allowedActions)){historical=true;stored.observation={...stored.observation,allowedActions:[]}}
    }
-   if(stored.issue){const live=scoped('issues',c.yard.id,stored.issue.id);if(!live)missing();if(live.version!==stored.issue.version){historical=true;stored.issue={...stored.issue,allowedActions:[]}}}
+   if(stored.issue){const live=scoped('issues',c.yard.id,stored.issue.id);if(!live)missing();if(live.version!==stored.issue.version||resolutionRow(db,c.yard.id,live.id)){historical=true;stored.issue={...stored.issue,allowedActions:[]}}}
    if(stored.draft){const live=scoped('observation_drafts',c.yard.id,stored.draft.id);if(!live||live.actor_id!==c.i.id)missing();if(live.state!==stored.draft.state||(live.source==='scan'&&!validateScanContext(db,c.yard.id,live.point_id,live.scan_code))){historical=true;stored.draft={...stored.draft,state:live.state,canWrite:false}}}
    if(stored.occurrence){const live=scoped('task_occurrences',c.yard.id,stored.occurrence.id);if(!live)missing();if(live.version!==stored.occurrence.version)historical=true}
    return {...stored,replayed:true,...(historical?{historicalReceipt:true}:{})}
@@ -416,7 +419,7 @@ export async function dispatchObservation(db,demo,req,res,{context,json,send,fai
       if(issueResults.has(result)){
         const eid=str(body.issueId,'问题编号',100,true)
         if(eid){
-          const current=scoped('issues',yard,eid);if(!current||current.point_id!==p)missing()
+          const current=scoped('issues',yard,eid);if(!current||current.point_id!==p)missing();if(resolutionRow(db,yard,eid))conflict('已结案问题不能新增来源，请另报新问题。')
           const severity={'site-treated':1,attention:1,abnormal:2,urgent:3}
           const priority=severity[result]>severity[current.priority]?result:current.priority
           db.prepare('UPDATE issues SET priority=?,updated_at=?,version=version+1 WHERE yard_id=? AND id=?').run(priority,at,yard,eid)
@@ -458,7 +461,7 @@ export async function dispatchObservation(db,demo,req,res,{context,json,send,fai
       const obs=scoped('inspection_observations',yard,id);if(!obs)missing()
       const designated=db.prepare('SELECT manager_id FROM onboarding_yards WHERE yard_id=?').get(yard)
       if(obs.actor_id!==c.i.id&&designated?.manager_id!==c.i.id)deny('仅原记录人或当前接手责任人可补正。')
-      assertVersion(obs,body.expectedVersion);if(obs.status!=='active')conflict('该观察已补正。')
+      if(sourceLocked(db,yard,id))conflict('结案来源须另行确认补正规则。');assertVersion(obs,body.expectedVersion);if(obs.status!=='active')conflict('该观察已补正。')
       const reason=str(body.reason,'补正原因',1000)
       unbind(db,c,obs,reason)
       db.prepare("UPDATE inspection_observations SET status='corrected',version=version+1 WHERE yard_id=? AND id=?").run(yard,id)
@@ -466,7 +469,7 @@ export async function dispatchObservation(db,demo,req,res,{context,json,send,fai
       out={observation:observationView(db,scoped('inspection_observations',yard,id),c)}
     }else if(kind==='issues'&&op==='progress'){
       obj(body,['draftId','text','attachmentIds','expectedVersion','clientRequestId'])
-      const issue=scoped('issues',yard,id);if(!issue)missing()
+      const issue=scoped('issues',yard,id);if(!issue)missing();if(resolutionRow(db,yard,id))conflict('已结案问题不得补进展。')
       assertVersion(issue,body.expectedVersion)
       const d=draft(c,str(body.draftId,'草稿',100),issue.point_id)
       const text=str(body.text,'进展事实',2000),ids=attachments(body),store=attachmentStore(db,{jpeg});verifyAttachments(store,c,d,ids)

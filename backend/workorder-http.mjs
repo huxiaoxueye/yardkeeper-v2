@@ -1,3 +1,4 @@
+import {issueStatus} from './issue-resolution.mjs'
 import {createHash,randomUUID} from 'node:crypto'
 import {createWorkOrderStore,workorderSql,WorkError} from './workorder.mjs'
 const extraSql=`
@@ -252,7 +253,7 @@ function createService(db,c,{serviceAuthorization,serviceScope,createAttachmentS
   const p=db.prepare('SELECT name FROM points WHERE yard_id=? AND id=?').get(ctx.yardId,i.point_id)
   const a=authority()
   const contractScopes=a?db.prepare('SELECT service_code AS code,scope_description AS description,pricing_kind AS pricingKind,frequency,fee_limit_minor AS feeLimitMinor,acceptance_mode AS acceptanceMode FROM mandate_items WHERE yard_id=? AND mandate_id=? AND point_id=? ORDER BY service_code').all(ctx.yardId,a.m.id,i.point_id):[]
-  return {id:i.id,yardId:i.yard_id,pointId:i.point_id,originNumber:i.id,title:i.description,pointName:p?.name??null,status:i.status,contractScopes,hasCurrentFact:hasCurrentFact(i.id)}
+  return {id:i.id,yardId:i.yard_id,pointId:i.point_id,originNumber:i.id,title:i.description,pointName:p?.name??null,status:issueStatus(db,i),contractScopes,hasCurrentFact:hasCurrentFact(i.id)}
  }
  function list(){
   const orders=db.prepare('SELECT * FROM wo_orders WHERE yard_id=? ORDER BY created_at DESC,id').all(ctx.yardId).filter(mayRead).map(o=>ord(o.id))

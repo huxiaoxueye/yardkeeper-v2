@@ -94,3 +94,42 @@ test('问题与已关闭工单保持独立状态，业主只可查看经服务�
  p.openLinkedOrder(evt({id:'i1',order:'w2'}));p.openLinkedOrder(evt({id:'i2',order:'w2'}));assert.equal(nav.length,0)
  p.openLinkedOrder(evt({id:'i1',order:'w1'}));assert.deepEqual(nav,['/pages/workorder-detail/index?yardId=y1&id=w1'])
 })
+
+test('独立明确问题结案：扫码禁止、手工确认真实源工单与双方版本、丢回执同编号、真实读回后才成功',async()=>{
+ const s=context(),posts=[],base={...issue,orderId:'w1',workOrder:{id:'w1',status:'closed',version:3},allowedActions:['resolve','progress']}
+ let current=base,resolution=null,lost=true
+ const p=mount(s,o=>{
+  const path=new URL(o.url).pathname
+  if(o.method==='POST'){
+   posts.push({...o.data})
+   resolution={id:'resolution1',yardId:'y1',issueId:'i1',orderId:'w1',pointId:'p1',actorId:'m1',issueVersion:1,orderVersion:3,reason:o.data.reason,confirmedAt:'2026-12-29T00:00:00Z',sourceDigest:'a'.repeat(64),status:'resolved'}
+   current={...base,status:'resolved',allowedActions:[]}
+   if(lost){lost=false;return o.fail()}
+   return good(o,{yardId:'y1',resolution,replayed:true})
+  }
+  if(path==='/api/issues/i1')return good(o,{yardId:'y1',issue:current})
+  if(path==='/api/issues/i1/resolution')return good(o,{yardId:'y1',resolution})
+  if(path==='/api/work-orders/w1')return good(o,{yardId:'y1',order:{id:'w1',yardId:'y1',pointId:'p1',issueId:'i1',state:'closed',version:3}})
+  if(path==='/api/observations')return good(o,{yardId:'y1',observations:[]})
+  return good(o,{...noIssue,issues:[current]})
+ })
+ p.onLoad(query);await p.onShow();assert.equal(p.data.issues[0].canResolve,false)
+ await p.chooseResolve(evt({id:'i1'}));assert.equal(p.data.resolveDraft,null)
+ p.onLoad({yardId:'y1',pointId:'p1',source:'manual'});await p.onShow();p.confirmManual()
+ await p.chooseResolve(evt({id:'i1'}));assert.equal(p.data.resolveDraft.orderVersion,3)
+ await p.submitResolve();assert.equal(posts.length,0)
+ p.editResolve(evt({},'复查确认问题实际消除'));await p.submitResolve();assert.equal(posts.length,0)
+ p.confirmResolve(evt({},['confirm']));await p.submitResolve()
+ assert.equal(posts.length,1);assert.equal(p.data.resolvePending,true);assert.equal(p.data.receipt,null)
+ await p.submitResolve();assert.equal(posts.length,2);assert.deepEqual(posts[0],posts[1]);assert.ok(posts[0].clientRequestId)
+ assert.equal(p.data.resolvePending,false);assert.equal(p.data.issues[0].status,'resolved');assert.equal(p.data.receipt.kind,'issue-resolution');assert.equal(p.data.resolutionDetail.actorId,'m1')
+})
+test('已解决问题仅授权业主读取实际结案记录，错误工单回执不展示',async()=>{
+ const s=context('owner'),linked={...issue,status:'resolved',allowedActions:[],orderId:'w1',workOrder:{id:'w1',status:'closed',version:3}}
+ const record={id:'resolved1',yardId:'y1',pointId:'p1',issueId:'i1',orderId:'w1',actorId:'m1',issueVersion:1,orderVersion:3,reason:'实际已解决',confirmedAt:'2026-12-29T00:00:00Z',sourceDigest:'a'.repeat(64),status:'resolved'}
+ let actual={...record,orderId:'wrong'}
+ const p=mount(s,o=>good(o,o.url.endsWith('/resolution')?{yardId:'y1',resolution:actual}:o.url.includes('/api/observations?')?{yardId:'y1',observations:[]}:{...noIssue,issues:[linked],canObserve:false}))
+ p.onLoad(query);await p.onShow();assert.equal(p.data.issues[0].canResolve,false)
+ await p.openResolution(evt({id:'i1'}));assert.equal(p.data.resolutionDetail,null)
+ actual=record;await p.openResolution(evt({id:'i1'}));assert.equal(p.data.resolutionDetail.reason,'实际已解决');assert.equal(p.data.resolutionDetail.actorId,'m1')
+})
