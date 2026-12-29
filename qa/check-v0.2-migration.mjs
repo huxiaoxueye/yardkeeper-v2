@@ -1,3 +1,4 @@
+import {historicalBackend} from './history-source.mjs'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, rmSync, copyFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -10,7 +11,7 @@ import {expectedSchema,unknownSchema} from './schema-version.mjs'
 import { createApp as current } from '../backend/server.mjs'
 
 const repo=fileURLToPath(new URL('../',import.meta.url))
-const legacyCommit='451f1b30a48033bf1e2c367a014eb8aa804c08bc'
+let legacyCommit,legacyTree
 const tmp=mkdtempSync(join(tmpdir(),'yk-v2-real-migration-'))
 const old=join(tmp,'legacy-source'),dbPath=join(tmp,'legacy-created.sqlite'),oldBackup=join(tmp,'before-candidate.sqlite')
 mkdirSync(old)
@@ -44,9 +45,8 @@ const contactBody={body:'QA archived v0.1.1 历史留言',clientRequestId:'qa-le
 const login=async id=>ok(await req('/api/demo/session',{method:'POST',body:{identityId:id}}),201)
 try{
   await run('L-20a','从精确 v0.1.1 Git tag 导出源码而非手造旧库',async()=>{
-    const currentTag=execFileSync('git',['-C',repo,'rev-list','-n','1','v0.1.1'],{encoding:'utf8'}).trim()
-    assert.equal(currentTag,legacyCommit)
-    const tarball=execFileSync('git',['-C',repo,'archive','--format=tar',legacyCommit,'backend'],{maxBuffer:32*1024*1024})
+    const historical=historicalBackend(repo,'v0.1.1');legacyCommit=historical.commit;legacyTree=historical.tree
+    const tarball=historical.archive
     execFileSync('tar',['-xf','-','-C',old],{input:tarball})
     const version=JSON.parse(readFileSync(join(old,'backend','package.json'),'utf8')).version
     assert.equal(version,'0.1.1')
@@ -153,5 +153,5 @@ finally{
   try{await close()}finally{rmSync(tmp,{recursive:true,force:true})}
 }
 for(const c of cases)console.log(JSON.stringify(c))
-console.log(JSON.stringify({summary:{passed:pass,failed:fail,total:cases.length},legacyCommit,environment:{node:process.version,scope:'exact tagged v0.1.1 HTTP-generated synthetic fixture → candidate migration'}}))
+console.log(JSON.stringify({summary:{passed:pass,failed:fail,total:cases.length},legacyCommit,legacyTree,environment:{node:process.version,scope:'exact release tree v0.1.1 HTTP-generated synthetic fixture → candidate migration'}}))
 process.exitCode=fail?1:0

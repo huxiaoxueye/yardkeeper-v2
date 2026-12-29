@@ -1,3 +1,4 @@
+import {historicalBackend} from '../../qa/history-source.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
@@ -74,10 +75,8 @@ test('actual V0.4 HTTP lifecycle across Shanghai month boundary, report version/
  let x
  try{
   const repo=fileURLToPath(new URL('../..',import.meta.url))
-  let prior
-  try{prior=execFileSync('git',['rev-parse','v0.4.0^{commit}'],{cwd:repo,encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim()}catch{t.skip('Exact prior tag unavailable; run migration against archived prior source.');return}
-  assert.equal(prior,'ae2afa45c3d809948195625c85b0a2e54f28774d')
-  const archive=execFileSync('git',['archive',prior,'backend'],{cwd:repo,maxBuffer:16*1024*1024})
+
+ const archive=historicalBackend(repo,'v0.4.0').archive
   execFileSync('tar',['-xf','-','-C',dir],{input:archive})
   const {createApp:createBaselineApp}=await import(pathToFileURL(join(dir,'backend','server.mjs')).href)
   x=await launch(file,createBaselineApp);const s=await setup(x)

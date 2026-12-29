@@ -1,4 +1,4 @@
-# 院管家 V2 v0.5.3 API（本地演示；非微信联调）
+# 院管家 V2 v0.5.4 API（本地演示；非微信联调）
 
 - Node.js 24+，SQLite 单实例；演示数据库与非演示数据库严格分离。
 - 所有响应为 JSON，成功返回对应对象，失败 `{error:{code,message}}`；`Cache-Control: no-store`。
@@ -69,9 +69,9 @@
 | GET /api/handover | 返回 yardId、capabilities、allowedActions、managers、versions，见下文 v0.5.3 |
 | POST /api/handover | 指定 manager 草稿，`{items:[{pointId,kind,note}],custodyDeclaration,custodyReason,custody,clientRequestId}`，kind 含 normal/existing-damage/not-inspected，后两种必填原因 |
 | POST /api/handover/:id/submit 或 /confirm 或 /return | `{clientRequestId,expectedContentRevision,reason?}`；退回必填原因，指定 manager 提交、指定 owner 确认/退回；`{yardId,version,onboarding,replayed}` |
-| GET /api/mandates | `{yardId,versions:[...现状版本公共字段+effectiveFrom/effectiveTo/items]}` |
+| GET /api/mandates | `{yardId,frequencyReviews,versions:[...现状版本公共字段+effectiveFrom/effectiveTo/items]}` |
 | POST /api/mandates | `{effectiveFrom:"YYYY-MM-DD",effectiveTo:"YYYY-MM-DD",items:[{pointId,serviceCode,scopeDescription,pricingKind:"included"|"quoted"|"excluded",frequency,feeLimitMinor,acceptanceMode:"owner"|"manager"}],clientRequestId}`，整数分，excluded 金额0，非 excluded 需填写频次 |
-| POST /api/mandates/:id/submit 或 /confirm 或 /return | 与现状同类入参与返回，独立确认，不从现状推导授权 |
+| POST /api/mandates/:id/submit 或 /confirm 或 /return | 提交及确认传 clientRequestId，存档条件见下文。退回传 clientRequestId 和 reason，委托独立确认 |
 | GET /api/public-intros | `{yardId,versions:[{id,yardId,pointId,revision,state,title,summary,authorId,createdAt,previewedBy,publishedBy,publishedAt,withdrawnAt}],publicEnabled}` |
 | POST /api/public-intros | owner/manager 拟稿，`{pointId:null或点位ID,title,summary,clientRequestId}` -> `{yardId,version,replayed}`，纯文本；不接受私图或自动复制私人字段 |
 | POST /api/public-intros/:id/preview | `{clientRequestId}` -> `{yardId,version,replayed}`；预览不会改变已发布内容 |
@@ -255,3 +255,11 @@ Node24：
 - 新建必须传 custodyDeclaration、custodyReason 和 custody。listed 必须有 1 至 100 项，none 表示实际核对无对象，unverified 必须写整体未核原因。后两种传空清单，无说明传空字符串。
 - 行包含 `{pointId,kind,reference,unit,status,amount,reason,custodianId}`。编号如 KEY-1，同点位同类不得重复。key、access-card、remote 对应把、张、个，最多六位非负整数。water-meter、electric-meter 对应 m³、kWh，整数最多九位、小数最多三位。verified 用十进制字符串，零也须明填。unverified 传 null 和非空原因。责任人须为本院有效管家，读取返回当时 custodianName 快照。
 - 版本增加以上声明、清单、contentRevision 和空 evidence。新版本内容不可改，提交、确认和退回须传该版 expectedContentRevision（当前为 1）。资格失效只可退回修正或另建草稿。历史未登记为 null、内容版本 0，兼容旧状态请求。交接 revision 和内容版本分别表示交接批次和批次内内容，退回需另建新批次。
+
+## v0.5.4 委托频次
+
+GET /api/mandates 的 versions 原样保留。并列返回 frequencyReviews，每版包含 yardId、versionId 和与版本清单同序的 items。每项返回 pointId、serviceCode、pricingKind、frequency、planningEligible、cadence、countLimit、archiveOnly、reason。这是当前规则对原文的解释，不表示当时已勾选、已生效或尚有可用余额。无次数资格时 countLimit 为 null。once 只允许单次计划。
+
+套餐内若存在 archiveOnly 项，管家提交和业主确认分别要求布尔值 `archiveUnrecognized:true`，否则返回 409。仅适用于本版无法执行的项目，双方也可选择重新登记或退回。退回无需勾选。系统不从勾选推算日期、合同次数或批准金额。请求仍使用原版本路径和幂等摘要。未增加独立签字或存档凭证，已确认版本不回填。
+
+详见[规则与验收范围](../docs/releases/v0.5.4.md)。

@@ -1,5 +1,6 @@
+import {historicalBackend} from '../../qa/history-source.mjs'
 import {execFileSync} from 'node:child_process'
-import {pathToFileURL} from 'node:url'
+import {pathToFileURL,fileURLToPath} from 'node:url'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {mkdtempSync,rmSync} from 'node:fs'
@@ -66,7 +67,7 @@ test('actual prior schema8 API confirmed handover and authorization survive sche
  const dir=mkdtempSync(join(tmpdir(),'yk-custody-')),dbPath=join(dir,'old.sqlite')
  let a,b
  try{
- const source=execFileSync('git',['archive','ddf4a5115793a6b8482f0dbcf1a22bce6cdcef01','backend'])
+ const source=historicalBackend(fileURLToPath(new URL('../..',import.meta.url)),'v0.5.2').archive
  execFileSync('tar',['-x','-C',dir],{input:source})
  const {createApp:oldApp}=await import(pathToFileURL(join(dir,'backend/server.mjs')).href)
  a=await launch(oldApp,{demo:true,dbPath});const {yard,m,o,p,items}=await make(a)

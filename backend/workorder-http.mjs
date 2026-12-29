@@ -1,3 +1,4 @@
+import {frequencyReview,validWorkCode as idOk} from './frequency.mjs'
 import {issueStatus} from './issue-resolution.mjs'
 import {createHash,randomUUID} from 'node:crypto'
 import {createWorkOrderStore,workorderSql,WorkError} from './workorder.mjs'
@@ -52,7 +53,7 @@ export function verifyWorkorderMigration(db){
  if(a.length!==1||a[0].name!=='workorder-v04-1'||a[0].checksum!==WORKORDER_SCHEMA_CHECKSUM)throw Error('Unsupported workorder migration')
 }
 const now=()=>new Date().toISOString()
-const idOk=v=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$/.test(v)
+
 const miss=()=>{throw new WorkError(404,'WORK_NOT_AVAILABLE','当前院落工单或证据不可用')}
 const bad=m=>{throw new WorkError(400,'INVALID_WORK_INPUT',m)}
 const con=m=>{throw new WorkError(409,'WORK_CONFLICT',m)}
@@ -121,9 +122,9 @@ function createService(db,c,{serviceAuthorization,serviceScope,createAttachmentS
   return db.prepare("SELECT * FROM mandate_items WHERE yard_id=? AND mandate_id=? AND point_id=? AND pricing_kind='included'").all(ctx.yardId,a.m.id,pointId).flatMap(row=>{
    const s=serviceScope(db,ctx.yardId,row.point_id,row.service_code)
    // Only an explicitly confirmed TOTAL number, not '每周/按需/一次巡查' or per-period inference.
-   const match=/^共([1-9]\d{0,4})次$/.exec(row.frequency)
-   if(!match||!s.allowed||s.mandateVersionId!==a.m.id||!Number.isSafeInteger(row.fee_limit_minor)||row.fee_limit_minor<0||!idOk(row.service_code)||!row.scope_description)return []
-   const countLimit=Number(match[1]),gid=grantId(row.point_id,row.service_code)
+   const {countLimit}=frequencyReview({serviceCode:row.service_code,scopeDescription:row.scope_description,pricingKind:row.pricing_kind,frequency:row.frequency})
+   if(!countLimit||!s.allowed||s.mandateVersionId!==a.m.id||!Number.isSafeInteger(row.fee_limit_minor)||row.fee_limit_minor<0)return []
+   const gid=grantId(row.point_id,row.service_code)
    const used=db.prepare(`SELECT COALESCE(sum(u.used_count),0) count,COALESCE(sum(w.reserved_minor+w.consumed_minor),0) fee
     FROM wo_grant_usage u JOIN wo_authorizations w ON w.yard_id=u.yard_id AND w.order_id=u.order_id WHERE u.yard_id=? AND u.grant_id=?`).get(ctx.yardId,gid)
    const remainingCount=countLimit-used.count,remainingMinor=row.fee_limit_minor-used.fee

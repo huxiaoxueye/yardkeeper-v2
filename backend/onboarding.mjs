@@ -1,3 +1,4 @@
+import {frequencyReview} from './frequency.mjs'
 import {custodyRead,writeCustody,verifyCustodyAction,managers,safeNote} from './custody.mjs'
 import {createHash,randomBytes,randomUUID} from 'node:crypto'
 const now=()=>new Date().toISOString()
@@ -96,8 +97,10 @@ export function serviceAuthorization(db,yardId){
 export function serviceScope(db,yardId,pointId,serviceCode){
  const a=serviceAuthorization(db,yardId)
  if(!a.effective)return {allowed:false,priceKind:null,requiresSeparateApproval:true,mandateVersionId:null}
- const row=db.prepare('SELECT pricing_kind,scope_description,fee_limit_minor,acceptance_mode FROM mandate_items WHERE yard_id=? AND mandate_id=? AND point_id=? AND service_code=?').get(yardId,a.mandateVersionId,pointId,serviceCode)
- return {allowed:row?.pricing_kind==='included',priceKind:row?.pricing_kind??null,requiresSeparateApproval:row?.pricing_kind!=='included',mandateVersionId:a.mandateVersionId,scopeDescription:row?.scope_description??null,acceptanceMode:row?.acceptance_mode??null,feeLimitMinor:row?.fee_limit_minor??null}
+ const row=db.prepare('SELECT pricing_kind,scope_description,fee_limit_minor,acceptance_mode,frequency FROM mandate_items WHERE yard_id=? AND mandate_id=? AND point_id=? AND service_code=?').get(yardId,a.mandateVersionId,pointId,serviceCode)
+ const review=row&&frequencyReview({serviceCode,scopeDescription:row.scope_description,pricingKind:row.pricing_kind,frequency:row.frequency})
+ const allowed=!!(review?.planningEligible||review?.countLimit)
+ return {allowed,priceKind:row?.pricing_kind??null,requiresSeparateApproval:!allowed,mandateVersionId:a.mandateVersionId,scopeDescription:row?.scope_description??null,acceptanceMode:row?.acceptance_mode??null,feeLimitMinor:row?.fee_limit_minor??null}
 }
 function activeMember(db,yardId,identityId,role){
  return !!db.prepare('SELECT 1 FROM memberships WHERE yard_id=? AND identity_id=? AND role=? AND active=1 AND (expires_at IS NULL OR expires_at>?)').get(yardId,identityId,role,now())
@@ -165,6 +168,7 @@ export async function dispatchOnboarding(db,demo,req,res,{identity,context,json,
  const confirmOwner=(c,row)=>{owner(c);if(c.i.id!==row.owner_id)deny('不是本次指定的确认业主。')}
  const point=(yard,p)=>{if(!db.prepare('SELECT 1 FROM points WHERE yard_id=? AND id=?').get(yard,p))notFound()}
  const event=(c,operation,id,reason=null)=>db.prepare('INSERT INTO v02_events VALUES(?,?,?,?,?,?,?,?)').run(randomUUID(),c.yard.id,c.i.id,c.role,operation,id,now(),reason)
+ const archiveAck=(yard,version,author)=>!!db.prepare("SELECT 1 FROM v02_events WHERE yard_id=? AND object_id=? AND actor_id=? AND role='manager' AND operation='mandate:archive-only:submit'").get(yard,version,author)
  const emit=(r)=>{send(res,r.replayed?200:201,r);return true}
  const handoverAccess=(c)=>{const r=onboard(c);if(!((c.role==='manager'&&c.i.id===r.manager_id)||(c.role==='owner'&&c.i.id===r.owner_id)))deny('仅本次指定接手管家及确认业主可阅览。');return r}
  const handoverActions=(c,r,o,current,eligible)=>{
@@ -203,7 +207,11 @@ export async function dispatchOnboarding(db,demo,req,res,{identity,context,json,
      return {...v,allowedActions:handoverActions(c,v,o,current,eligible)}
     })}
   }
-  if(path==='/api/mandates')r={versions:db.prepare('SELECT * FROM mandate_versions WHERE yard_id=? ORDER BY revision DESC').all(yard).map(row=>mandateRow(db,row))}
+  if(path==='/api/mandates'){
+   const versions=db.prepare('SELECT * FROM mandate_versions WHERE yard_id=? ORDER BY revision DESC').all(yard).map(row=>mandateRow(db,row))
+   const frequencyReviews=versions.map(v=>({yardId:yard,versionId:v.id,items:v.items.map(frequencyReview),managerArchiveAcknowledged:archiveAck(yard,v.id,v.authorId)}))
+   r={versions,frequencyReviews}
+  }
   if(path==='/api/public-intros')r={versions:db.prepare('SELECT * FROM public_intro_versions WHERE yard_id=? ORDER BY scope_key,revision DESC').all(yard).map(introRow),publicEnabled:!!db.prepare('SELECT public_enabled FROM yards WHERE id=?').get(yard).public_enabled}
   send(res,200,{...r,yardId:yard});return true
  }
@@ -315,19 +323,30 @@ export async function dispatchOnboarding(db,demo,req,res,{identity,context,json,
   }else if(action&&action[1]!=='public-intros'){
    const [,kind,id,op]=action,h=kind==='handover',table=h?'handover_versions':'mandate_versions'
    if(!['submit','confirm','return'].includes(op))notFound()
-   shape(body,h?['clientRequestId','reason','expectedContentRevision']:['clientRequestId','reason'])
+   shape(body,h?['clientRequestId','reason','expectedContentRevision']:op==='return'?['clientRequestId','reason']:['clientRequestId','reason','archiveUnrecognized'])
    const r=db.prepare(`SELECT * FROM ${table} WHERE yard_id=? AND id=?`).get(yard,id);if(!r)notFound()
    if(h&&op!=='return')verifyCustodyAction(db,r,body,conflict)
    if(h&&op==='return'&&(r.custody_declaration!==null||body.expectedContentRevision!==undefined)&&body.expectedContentRevision!==r.content_revision)conflict('内容版本已变化，请重新核对。')
    if(latest(db,table,yard).id!==id)conflict('此版本已经不是当前版本。')
+   const checkFrequency=()=>{
+    if(h)return
+    const unresolved=mandateRow(db,r).items.map(frequencyReview).find(i=>i.archiveOnly)
+    if(unresolved&&op==='confirm'&&!archiveAck(yard,id,r.author_id))
+     conflict('该历史待确认版本缺少管家明确的仅存档确认，请先退回并由管家重新提交。')
+    if(unresolved&&body.archiveUnrecognized!==true)
+     conflict(unresolved.serviceCode+'：'+unresolved.reason+' 请修改、退回或明确仅存档，不可排期或按合同次数派工。')
+    return !!unresolved
+   }
    if(op==='submit'){
     managerDesignated(c)
     if(r.author_id!==c.i.id||r.state!=='draft')conflict('仅当前责任人草稿可提交。')
+    const archiveOnly=checkFrequency()
     const count=db.prepare('SELECT count(*) AS n FROM points WHERE yard_id=?').get(yard).n
     const tableItems=h?'handover_items':'mandate_items',fk=h?'handover_id':'mandate_id'
     const covered=db.prepare(`SELECT count(DISTINCT point_id) AS n FROM ${tableItems} WHERE yard_id=? AND ${fk}=?`).get(yard,id).n
     if(!count||covered!==count)conflict('必须覆盖全部已登记点位；未检查或不管理应明确记录。')
     db.prepare(`UPDATE ${table} SET state='submitted',submitted_at=? WHERE id=?`).run(now(),id)
+    if(archiveOnly)event(c,'mandate:archive-only:submit',id)
    }else{
     const o=onboard(c);confirmOwner(c,o)
     if(r.author_id===c.i.id)deny('不得切换身份自行确认。')
@@ -335,10 +354,12 @@ export async function dispatchOnboarding(db,demo,req,res,{identity,context,json,
     const reason=op==='return'?str(body.reason,'修正原因',1000):null
     if(h&&reason)safeNote(reason,invalid,false,1000)
     if(op==='confirm'){
+     const archiveOnly=checkFrequency()
      const n=db.prepare('SELECT count(*) AS n FROM points WHERE yard_id=?').get(yard).n
      const covered=db.prepare(`SELECT count(DISTINCT point_id) AS n FROM ${h?'handover_items':'mandate_items'} WHERE yard_id=? AND ${h?'handover_id':'mandate_id'}=?`).get(yard,id).n
      if(!n||covered!==n)conflict('点位已变化，请退回补充后重新提交。')
      db.prepare(`UPDATE ${table} SET state='confirmed',confirmed_by=?,confirmed_at=? WHERE id=?`).run(c.i.id,now(),id)
+     if(archiveOnly)event(c,'mandate:archive-only:confirm',id)
     }else db.prepare(`UPDATE ${table} SET state='returned',reason=? WHERE id=?`).run(reason,id)
    }
    event(c,kind+':'+op,id,op==='return'?body.reason:null)

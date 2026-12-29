@@ -1,3 +1,4 @@
+import {historicalBackend} from '../../qa/history-source.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
@@ -192,10 +193,9 @@ test('exact v0.5.1 schema7 cold migration preserves prior issues, cancelled work
  const dir=mkdtempSync(join(tmpdir(),'resolution-old-v051-')),file=join(dir,'source.sqlite')
  let x
  try{
-  const repo=fileURLToPath(new URL('../..',import.meta.url));let prior
-  try{prior=execFileSync('git',['rev-parse','v0.5.1^{commit}'],{cwd:repo,encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim()}catch{t.skip('Exact prior tag unavailable; run migration against archived prior source.');return}
-  assert.equal(prior,'9e1f361ea757b1888d558cbbca9c5ba7e0f0bfa5')
-  const tar=execFileSync('git',['archive',prior,'backend'],{cwd:repo,maxBuffer:16*1024*1024});execFileSync('tar',['-xf','-','-C',dir],{input:tar})
+  const repo=fileURLToPath(new URL('../..',import.meta.url))
+
+ const tar=historicalBackend(repo,'v0.5.1').archive;execFileSync('tar',['-xf','-','-C',dir],{input:tar})
   const {createApp:oldFactory}=await import(pathToFileURL(join(dir,'backend','server.mjs')).href)
   x=await launch(file,oldFactory);const s=await setup(x,{legacy:true});const z=await s.observation()
   const w=ok(await s.m('/api/issues/'+z.issue.id+'/to-work-order',{responsibleId:'demo-manager',scope:S1}),201).receipt.order

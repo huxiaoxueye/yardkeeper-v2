@@ -44,14 +44,16 @@ let yard,mc,oc,point,issue,proof,order,q1,q2,approvedVersion,approvalKey
 const getD=async(id=order.id,c=mc)=>ok(await get('/api/work-orders/'+id,c))
 const act=async(path,body={},c=mc,id=order.id)=>post('/api/work-orders/'+id+'/'+path,c,{expectedVersion:(await getD(id,c)).order.version,...body})
 const qpath=(q,cmd)=>'quotes/'+q.quoteId+'/'+cmd
-async function setup(frequency='共2次',feeLimitMinor=40000){
+async function setup(frequency='共2次',feeLimitMinor=40000,review){
  const yard=ok(await post('/api/onboarding',{s:manager,role:'manager'},{name:'QA 财务独立样本',ownerId:owner.identity.id})).yard.id
  const mc=ctx(manager,yard,'manager'),oc=ctx(owner,yard,'owner')
  const z=ok(await post('/api/zones',mc,{name:'QA 分区'})).zone
  const point=ok(await post('/api/points',mc,{zoneId:z.id,name:'QA 点位',type:'garden',shortNo:'QA-1'})).point
  const h=ok(await post('/api/handover',mc,{custodyDeclaration:'none',custodyReason:'',custody:[],items:[{pointId:point.id,kind:'normal',note:''}]})).version
  ok(await transition('handover',h.id,'submit',mc));ok(await transition('handover',h.id,'confirm',oc))
- const m=ok(await post('/api/mandates',mc,{effectiveFrom:day(-1),effectiveTo:day(180),items:[{pointId:point.id,serviceCode:'clean',scopeDescription:scope[0].description,pricingKind:'included',frequency,feeLimitMinor,acceptanceMode:'owner'}]})).version
+ const draft=async()=>ok(await post('/api/mandates',mc,{effectiveFrom:day(-1),effectiveTo:day(180),items:[{pointId:point.id,serviceCode:'clean',scopeDescription:scope[0].description,pricingKind:'included',frequency,feeLimitMinor,acceptanceMode:'owner'}]})).version
+ if(review)return review({mc,oc,point,draft})
+ const m=await draft()
  ok(await transition('mandates',m.id,'submit',mc));ok(await transition('mandates',m.id,'confirm',oc));ok(await post('/api/onboarding/activate',mc))
  return {yard,mc,oc,point}
 }
@@ -73,6 +75,56 @@ const quote=async(sc=scope,l=lines,expiresAt=new Date(Date.now()+86400000).toISO
  ok(await act(qpath(q,'submit'),{revision:q.revision},mc,id));return q
 }
 try{
+ for(const [i,frequency] of ['每周三','每周一次','共2次'].entries()){
+  await run('F-0'+(i+1),frequency+' 委托双方读回、排期及合同次数',()=>setup(frequency,40000,async({mc,oc,point,draft})=>{
+   const read=async(c,id)=>{
+    const data=ok(await get('/api/mandates',c))
+    const v=data.versions.find(x=>x.id===id),r=data.frequencyReviews.find(x=>x.versionId===id)
+    assert.equal(r.yardId,mc.yard);assert.equal(v.items[0].frequency,frequency)
+    assert.equal(r.items[0].planningEligible,i===1);assert.equal(r.items[0].countLimit,i===2?2:null)
+    assert.equal(r.items[0].archiveOnly,i===0);assert.ok(r.items[0].reason)
+    return v
+   }
+   const ack=i===0?{archiveUnrecognized:true}:{}
+   let v=await draft(),returned
+   assert.deepEqual(await read(mc,v.id),v)
+   if(i===0){
+    deny(await transition('mandates',v.id,'submit',mc),409)
+    ok(await transition('mandates',v.id,'submit',mc,ack))
+    assert.equal((await read(oc,v.id)).state,'submitted')
+    deny(await transition('mandates',v.id,'confirm',oc),409)
+    returned=ok(await transition('mandates',v.id,'return',oc,{reason:'请澄清固定星期'})).version
+    deny(await post('/api/onboarding/activate',mc),409)
+    assert.equal(ok(await get('/api/onboarding',mc)).onboarding.authorizationEffective,false)
+    assert.deepEqual(ok(await get('/api/configs',mc)).eligibleServices,[])
+    v=await draft()
+   }
+   ok(await transition('mandates',v.id,'submit',mc,ack))
+   assert.equal((await read(oc,v.id)).state,'submitted')
+   const signed=ok(await transition('mandates',v.id,'confirm',oc,ack)).version
+   ok(await post('/api/onboarding/activate',mc))
+   const config=ok(await get('/api/configs',mc)).eligibleServices[0]
+   assert.equal(config.planningEligible,i===1);assert.equal(config.cadence,i===1?'weekly':null)
+   const res=await post('/api/configs',mc,{pointId:point.id,serviceCode:'clean',photoRule:'required-on-abnormal',problemOptions:['异常'],assigneeId:manager.identity.id,enabled:true})
+   if(i===1)ok(res,201);else deny(res,409)
+   let grantId='missing'
+   for(let n=0;n<(i===2?3:1);n++){
+    const w=await make((await source(mc,point)).issue,mc),d=await getD(w.id,mc)
+    const valid=i===2&&n<2
+    assert.equal(d.allowedActions.includes('dispatch-contract'),valid)
+    assert.equal(d.grants.length,valid?1:0)
+    if(valid){
+     assert.equal(d.grants[0].remainingCount,2-n)
+     grantId=d.grants[0].id
+    }
+    const result=await act('dispatch-contract',{grantId,limitMinor:100,scope},mc,w.id)
+    if(valid)ok(result);else deny(result,i===2?409:404)
+    assert.equal(!!(await getD(w.id,mc)).order.authorization,valid)
+   }
+   assert.deepEqual(await read(oc,v.id),signed)
+   if(returned)assert.deepEqual(await read(oc,returned.id),returned)
+  }))
+ }
  await run('W-QA01','真实问题及私有字节，单问题只转单一次',async()=>{
   ;({yard,mc,oc,point}=await setup());({issue,photo:proof}=await source());order=await make(issue)
   assert.equal((await getD()).issue.id,issue.id)

@@ -18,7 +18,28 @@ Page({
     const points=viewRows(p.points),name=id=>(points.find(x=>x.id===id)||{}).name||'历史点位'
     const canEdit=s.context.role==='manager'&&a.onboarding.managerId===s.identity.id&&!a.onboarding.activatedAt
     const canConfirm=s.context.role==='owner'&&a.onboarding.ownerId===s.identity.id
-    const versions=viewRows(m.versions).map(v=>({...presentVersion(v),items:viewRows(v.items).map(x=>({...x,key:JSON.stringify([x.pointId,x.serviceCode]),pointName:name(x.pointId),pricingLabel:label(pricingChoices,x.pricingKind),acceptanceLabel:label(acceptChoices,x.acceptanceMode),feeText:Number.isSafeInteger(x.feeLimitMinor)?(x.feeLimitMinor/100).toFixed(2):'待核对'})),canSubmit:canEdit&&v.authorId===s.identity.id&&v.state==='draft'&&points.length>0&&points.every(p=>viewRows(v.items).some(i=>i.pointId===p.id)),canDecide:canConfirm&&v.authorId!==s.identity.id&&v.state==='submitted'}))
+    const reviews=viewRows(m.frequencyReviews)
+    const versions=viewRows(m.versions).map(v=>{
+      const review=reviews.find(r=>r.yardId===m.yardId&&r.versionId===v.id)
+      const items=viewRows(v.items).map((x,index)=>{
+        const r=review?.items?.[index]
+        const matched=r&&['pointId','serviceCode','pricingKind','frequency'].every(k=>x[k]===r[k])&&
+          typeof r.archiveOnly==='boolean'&&typeof r.planningEligible==='boolean'&&txt(r.reason)&&
+          (r.countLimit===null||Number.isSafeInteger(r.countLimit)&&r.countLimit>0)
+        const schedule=matched&&r.planningEligible?({daily:'每日',weekly:'每周',monthly:'每月',once:'仅一次，非周期'})[r.cadence]:'不可排期'
+        return {...x,key:JSON.stringify([x.pointId,x.serviceCode]),pointName:name(x.pointId),
+          pricingLabel:label(pricingChoices,x.pricingKind),acceptanceLabel:label(acceptChoices,x.acceptanceMode),
+          feeText:Number.isSafeInteger(x.feeLimitMinor)?(x.feeLimitMinor/100).toFixed(2):'待核对',
+          reviewReady:!!(matched&&schedule),archiveOnly:!!(matched&&r.archiveOnly),
+          reviewText:matched&&schedule?'排期：'+schedule+' · 合同次数：'+(r.countLimit?'共'+r.countLimit+'次':'无')+'。'+r.reason:'资格未核实，暂停提交和确认。'}
+      })
+      const reviewed=items.length>0&&items.every(x=>x.reviewReady)&&review.items.length===items.length
+      const needsArchive=items.some(x=>x.archiveOnly)
+      const legacyArchiveBlocked=needsArchive&&v.state==='submitted'&&review?.managerArchiveAcknowledged!==true
+      return {...presentVersion(v),items,reviewed,needsArchive,legacyArchiveBlocked,acknowledged:false,
+        canSubmit:reviewed&&canEdit&&v.authorId===s.identity.id&&v.state==='draft'&&points.length>0&&points.every(p=>items.some(i=>i.pointId===p.id)),
+        canDecide:canConfirm&&v.authorId!==s.identity.id&&v.state==='submitted'}
+    })
     return {points,canEdit,canConfirm,versions}
   }}),
   choosePoint(e){if(!this.editable()||!this.data.canEdit)return;const p=this.data.points[Number(e.detail.value)];if(p)this.setData({pointId:p.id,pointName:p.name})},
@@ -45,13 +66,22 @@ Page({
     const effectiveFrom=d.effectiveFrom,effectiveTo=d.effectiveTo
     return this.mutate('/api/mandates',{items,effectiveFrom,effectiveTo},'version',o=>validId(o.id)&&o.state==='draft'&&o.effectiveFrom===effectiveFrom&&o.effectiveTo===effectiveTo&&sameItems(o.items,items,['pointId','serviceCode','scopeDescription','pricingKind','frequency','feeLimitMinor','acceptanceMode']))
   },
+  archive(e){
+    if(!this.editable())return
+    const id=e.currentTarget.dataset.id,acknowledged=e.detail.value.includes('archive')
+    this.setData({versions:this.data.versions.map(v=>v.id===id&&v.needsArchive&&!v.legacyArchiveBlocked&&(v.canDecide||v.canSubmit)?{...v,acknowledged}:v)})
+  },
   transition(e){
     if(!this.editable())return
     const id=e.currentTarget.dataset.id,action=e.currentTarget.dataset.action,v=this.data.versions.find(x=>x.id===id)
     if(!v||!(action==='submit'&&v.canSubmit||['confirm','return'].includes(action)&&v.canDecide))return
     const reason=txt(this.data.returnReasons[id])
+    if(action==='confirm'&&v.legacyArchiveBlocked){this.fail('历史版本缺少管家明确仅存档确认，请先退回重新提交。');return}
     if(action==='return'&&!reason){this.fail('请写明要修改的服务或授权条件。');return}
+    if(action!=='return'&&(!v.reviewed||v.needsArchive&&!v.acknowledged)){
+      this.fail('请核实频次。仅存档须明确勾选，也可退回或重新登记。');return
+    }
     const expected={submit:'submitted',confirm:'confirmed',return:'returned'}[action]
-    return this.mutate('/api/mandates/'+encodeURIComponent(id)+'/'+action,action==='return'?{reason}:{},'version',o=>o.id===id&&o.state===expected)
+    return this.mutate('/api/mandates/'+encodeURIComponent(id)+'/'+action,action==='return'?{reason}:v.needsArchive?{archiveUnrecognized:true}:{},'version',o=>o.id===id&&o.state===expected)
   }
 })

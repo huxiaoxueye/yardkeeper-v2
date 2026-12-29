@@ -35,7 +35,7 @@ async function setup(a){
  const h=ok(await m('/api/handover',{custodyDeclaration:'none',custodyReason:'',custody:[],items:[{pointId:p,kind:'normal',note:''},{pointId:q,kind:'existing-damage',note:'遗留损坏'}]})).version
  ok(await m('/api/handover/'+h.id+'/submit',{expectedContentRevision:1}));ok(await o('/api/handover/'+h.id+'/confirm',{expectedContentRevision:1}))
  const v=ok(await m('/api/mandates',{effectiveFrom:day,effectiveTo:datePlus(100),items:mandateItems})).version
- ok(await m('/api/mandates/'+v.id+'/submit'));ok(await o('/api/mandates/'+v.id+'/confirm'))
+ ok(await m('/api/mandates/'+v.id+'/submit',{archiveUnrecognized:true}));ok(await o('/api/mandates/'+v.id+'/confirm',{archiveUnrecognized:true}))
  return {manager,owner,other,dual,yard,m,o,get,p,q,v}
 }
 test('01 migration and no plan without activated authorized mandate',async()=>{

@@ -1,3 +1,4 @@
+import {cadenceOf,frequencyReview} from './frequency.mjs'
 import {createHash,randomUUID,randomBytes} from 'node:crypto'
 import {serviceAuthorization,serviceScope} from './onboarding.mjs'
 const now=()=>new Date().toISOString(), hash=o=>createHash('sha256').update(JSON.stringify(o)).digest('hex')
@@ -63,7 +64,7 @@ function syncLabels(db,yardId){
 function tx(db,f){db.exec('BEGIN IMMEDIATE');try{const r=f();db.exec('COMMIT');return r}catch(e){db.exec('ROLLBACK');throw e}}
 function managerActive(db,yardId,id){return typeof id==='string'&&!!db.prepare("SELECT 1 FROM memberships WHERE yard_id=? AND identity_id=? AND role='manager' AND active=1 AND (expires_at IS NULL OR expires_at>?)").get(yardId,id,now())}
 function latestConfig(db,yard,p,service){return db.prepare('SELECT * FROM service_configs WHERE yard_id=? AND point_id=? AND service_code=? ORDER BY revision DESC LIMIT 1').get(yard,p,service)}
-const cadenceOf=v=>({daily:'daily','每日':'daily','每天':'daily','每天一次':'daily','每日一次':'daily',weekly:'weekly','每周':'weekly','每周一次':'weekly',monthly:'monthly','每月':'monthly','每月一次':'monthly',once:'once','一次':'once','仅一次':'once','仅这一次':'once'})[v?.trim()]??null
+
 const period=(cad,date)=>{
  if(cad==='daily')return 'D:'+date
  if(cad==='monthly')return 'M:'+date.slice(0,7)
@@ -114,8 +115,10 @@ export async function dispatchPlanning(db,demo,req,res,{context,json,send,fail})
   const auth=serviceAuthorization(db,yard)
   if(!auth.effective)conflict('本院接手与委托尚未生效或已经失效。')
   const r=db.prepare('SELECT m.*,v.effective_from,v.effective_to FROM mandate_items m JOIN mandate_versions v ON v.yard_id=m.yard_id AND v.id=m.mandate_id WHERE m.yard_id=? AND m.mandate_id=? AND m.point_id=? AND m.service_code=?').get(yard,auth.mandateVersionId,p,s)
-  if(!r||!serviceScope(db,yard,p,s).allowed)conflict('仅已确认套餐内项目可安排；另报价、不管理或缺授权项目不可排计划。')
-  const cadence=cadenceOf(r.frequency);if(!cadence)conflict('委托频次未形成可明确校验的每日/每周/每月/一次规则，请先核对合同。')
+  if(!r||r.pricing_kind!=='included')conflict('仅已确认套餐内项目可安排；另报价、不管理或缺授权项目不可排计划。')
+  const {cadence,reason}=frequencyReview({serviceCode:s,scopeDescription:r.scope_description,frequency:r.frequency,pricingKind:r.pricing_kind})
+  if(!cadence)conflict('不可排期。'+reason)
+  if(!serviceScope(db,yard,p,s).allowed)conflict('该委托项目未获授权。')
   return {...r,cadence}
  }
  const validPeople=(yard,assignee,backup)=>{if(!managerActive(db,yard,assignee))conflict('执行负责人非本院当前有效管家。');if(backup!=null&&(backup===assignee||!managerActive(db,yard,backup)))conflict('替补须为另一名本院有效管家。')}

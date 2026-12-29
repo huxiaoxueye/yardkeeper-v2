@@ -1,3 +1,4 @@
+import {historicalBackend} from '../../qa/history-source.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
@@ -185,10 +186,8 @@ test('H07 lost receipt same-key replay, genuine stale draft blocked and explicit
 test('H08 actual old 0.3b SQLite database migrates through 6/7/8 to 9 without rewriting issue and original image',async t=>{
  const dir=mkdtempSync(join(tmpdir(),'yk-v04-migrate-')),path=join(dir,'synthetic.sqlite');t.after(()=>rmSync(dir,{recursive:true,force:true}))
  const repo=fileURLToPath(new URL('../..',import.meta.url))
- let prior
- try{prior=execFileSync('git',['rev-parse','v0.3.1^{commit}'],{cwd:repo,encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim()}catch{t.skip('Prior version tag not available in this distribution; run dedicated migration check using the exact prior source.');return}
- assert.equal(prior,'29f79b0944e99dc0c30e08a955c9cf0156c9e625')
- const archive=execFileSync('git',['archive',prior,'backend'],{cwd:repo,maxBuffer:16*1024*1024})
+
+ const archive=historicalBackend(repo,'v0.3.1').archive
  execFileSync('tar',['-xf','-','-C',dir],{input:archive})
  const {createApp:createV03}=await import(pathToFileURL(join(dir,'backend','server.mjs')).href)
  const old=await launch(t,{factory:createV03,dbPath:path}),s0=await setup(old,{legacy:true}),src=await s0.newIssue()
