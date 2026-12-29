@@ -9,7 +9,7 @@ const pages=['onboarding-create','onboarding','handover','mandates','public-intr
 const ids={manager:'m1',owner:'o1'}
 const onb={yardId:'y1',managerId:'m1',ownerId:'o1',status:'draft',authorizationEffective:false,pending:['确认交接现状'],canActivate:false,activatedAt:null}
 const points=[{id:'p1',yardId:'y1',name:'排水口',zoneId:'z1',shortNo:'P01'},{id:'p2',yardId:'y1',name:'花架',zoneId:'z1',shortNo:'P02'}],zones=[{id:'z1',yardId:'y1',name:'后院'}]
-const version=(id,state,items=[],authorId='m1')=>({id,yardId:'y1',state,items,authorId,revision:1})
+const version=(id,state,items=[],authorId='m1')=>({id,yardId:'y1',state,items,authorId,revision:1,contentRevision:1,allowedActions:['confirm','return'],custodyDeclaration:'none',custodyReason:'',custody:[],evidence:[]})
 const evt=(dataset,value)=>({currentTarget:{dataset},detail:{value}})
 function err(status,code=''){const e=Error('test error');e.status=status;e.code=code;return e}
 let nextId=0
@@ -30,7 +30,7 @@ function harness(role,extra={}){
  let handler=async(url,opts)=>{
   if(opts.method==='POST')throw Error('unexpected post '+url)
   return {'/api/onboarding':{yardId:'y1',onboarding:{...onb,...extra.onb}},'/api/zones':{yardId:'y1',zones,points},
-   '/api/handover':{yardId:'y1',versions:extra.handover||[]},'/api/mandates':{yardId:'y1',versions:extra.mandates||[]},
+   '/api/handover':{yardId:'y1',capabilities:{custodyVersion:1,evidenceVersion:0},allowedActions:['create'],managers:[],versions:extra.handover||[]},'/api/mandates':{yardId:'y1',versions:extra.mandates||[]},
    '/api/public-intros':{yardId:'y1',versions:extra.intros||[],publicEnabled:!!extra.publicEnabled},
    '/api/onboarding/eligible-owners':{yardId:'y1',owners:[{id:'o1',name:'业主'}]},'/api/health':{demo:true},'/api/me':{yards:state.snapshot().yards},
    '/api/onboarding/demo-owners':{owners:[{id:'m1',name:'管家'},{id:'o1',name:'业主'}]}}[url]
@@ -120,6 +120,7 @@ test('交接全部未选择不提交；既有损坏必须写事实；保存草�
  await p.create();p.mark(evt({id:'p1',kind:'existing-damage'}));p.mark(evt({id:'p2',kind:'normal'}));await p.create()
  assert.equal(h.calls.filter(x=>x.method==='POST').length,0)
  p.note(evt({id:'p1'},'已有裂纹'))
+ p.declaration(evt({value:'none'}))
  h.handle((u,o,f)=>o.method==='POST'?{yardId:'y1',version:version('h1','draft',o.data.items)}:f(u,o))
  await p.create();const post=h.calls.filter(x=>x.method==='POST')
  assert.equal(post.length,1);assert.equal(post[0].url,'/api/handover');assert.equal(post[0].data.items[0].kind,'existing-damage')

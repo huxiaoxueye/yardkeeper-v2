@@ -1,9 +1,10 @@
 <view class="screen">
   <view class="eyebrow">{{yardName}} · 交接现状</view><view class="headline">现场交接</view>
-  <view class="card warning">这里只确认接手时的实际情况。已有损坏不自动派工，确认现状不等于同意费用、委托或启用本院。照片上传和真实身份核验尚待联调。</view>
+  <view class="card warning">这里只确认接手时的实际情况。已有损坏不自动派工，确认现状不等于同意费用、委托或启用本院。保管物与委托范围分开；不得登记密码、真实证件或详细地址。实际原件仅在私有附件联调完成后开放。</view>
   <view wx:if="{{loading}}" class="info">正在读取现状版本…</view>
   <view wx:if="{{error}}" class="error">{{error}}</view><view wx:if="{{receipt}}" class="card tinted">{{receipt}}</view>
   <block wx:if="{{!loading&&!blocked}}">
+    <view wx:if="{{!custodyReady}}" class="info">保管物接口尚未验证；只读历史，不记录或确认新交接。</view>
     <view wx:if="{{canEdit}}" class="card">
       <view class="title">登记新的现状草稿</view>
       <view class="sub">所有已登记点位须明确状态，不默认正常。无法检查须注明原因。</view>
@@ -13,17 +14,41 @@
         <button wx:for="{{choices}}" wx:for-item="choice" wx:key="id" data-id="{{point.pointId}}" data-kind="{{choice.id}}" bindtap="mark" disabled="{{pending||busy}}" class="{{point.kind===choice.id?'primary':'secondary'}}">{{choice.label}}</button>
         <textarea wx:if="{{point.kind}}" value="{{point.note}}" data-id="{{point.pointId}}" bindinput="note" disabled="{{pending||busy}}" maxlength="500" placeholder="{{point.kind==='normal'?'补充说明（选填）':'请说明现场事实或无法检查原因'}}"/>
       </view>
+      <view class="title">保管物与水电读数</view>
+      <view class="sub">先选择实际核对范围，不默认没有物品。数量和读数均不预填。</view>
+      <button data-value="listed" bindtap="declaration" class="{{custodyDeclaration==='listed'?'primary':'secondary'}}">有清单</button>
+      <button data-value="none" bindtap="declaration" class="{{custodyDeclaration==='none'?'primary':'secondary'}}">实际核对无保管物或读数</button>
+      <button data-value="unverified" bindtap="declaration" class="{{custodyDeclaration==='unverified'?'primary':'secondary'}}">整体尚未核清</button>
+      <textarea wx:if="{{custodyDeclaration==='unverified'}}" bindinput="custodyReasonInput" value="{{custodyReason}}" maxlength="200" placeholder="未核清原因（不写密码或地址）"/>
+      <block wx:if="{{custodyDeclaration==='listed'}}">
+      <view wx:for="{{custodyRows}}" wx:for-index="i" wx:for-item="r" wx:key="i" class="item">
+        <view class="label">第 {{i+1}} 项</view>
+        <picker range="{{points}}" range-key="name" data-index="{{i}}" data-field="pointId" bindchange="custodyEdit"><view class="secondary">{{r.pointName||'选择实际点位'}}</view></picker>
+        <picker range="{{kinds}}" range-key="label" data-index="{{i}}" data-field="kind" bindchange="custodyEdit"><view class="secondary">{{r.kindName||'选择物品或读数类型'}}</view></picker>
+        <input data-index="{{i}}" data-field="reference" bindinput="custodyEdit" value="{{r.reference}}" placeholder="中性编号，如 KEY-1" maxlength="16"/>
+        <picker range="{{managers}}" range-key="name" data-index="{{i}}" data-field="custodianId" bindchange="custodyEdit"><view class="secondary">{{r.custodianName||'选择实际接手责任人'}}</view></picker>
+        <button wx:for="{{statuses}}" wx:for-item="status" wx:key="id" data-index="{{i}}" data-field="status" data-value="{{status.id}}" bindtap="custodyEdit" class="{{r.status===status.id?'primary':'secondary'}}">{{status.label}}</button>
+        <input wx:if="{{r.status==='verified'}}" type="digit" data-index="{{i}}" data-field="amount" bindinput="custodyEdit" value="{{r.amount}}" placeholder="实际数量或读数 {{r.unit}}"/>
+        <textarea wx:if="{{r.status==='unverified'}}" data-index="{{i}}" data-field="reason" bindinput="custodyEdit" value="{{r.reason}}" maxlength="200" placeholder="未核原因（不得填敏感信息）"/>
+        <button class="secondary" data-index="{{i}}" bindtap="removeCustody">移除此项</button>
+      </view><button class="secondary" bindtap="addCustody">添加保管物或读数</button>
+      </block>
+      <view class="sub">交接照片上传未开放。</view>
       <button wx:if="{{items.length}}" class="primary" bindtap="create" disabled="{{busy||pending}}">保存现状草稿</button>
     </view>
     <view wx:for="{{versions}}" wx:for-item="version" wx:key="id" class="card">
       <view class="row"><view class="title">交接版本 {{version.revision}}</view><view class="pill">{{version.stateText}}</view></view>
       <view wx:for="{{version.items}}" wx:key="pointId" class="item"><view>{{item.pointName}} · {{item.kindLabel}}</view><view class="sub">{{item.note}}</view></view>
+      <view class="label">保管物核对：{{version.custodyKnown?version.custodyDeclarationText:'旧版未登记，不能视为无物品'}}</view>
+      <view wx:if="{{version.custodyReason}}" class="sub">{{version.custodyReason}}</view>
+      <view wx:for="{{version.custody}}" wx:for-item="c" wx:key="rowKey" class="item">{{c.reference}} · {{c.kindName}} · {{c.status==='verified'?c.amount+' '+c.unit:'未核：'+c.reason}}<view class="sub">点位 {{c.pointName}} · 接手责任人 {{c.custodianName}}</view></view>
+      <view class="sub">交接照片上传未开放，本版无关联照片。</view>
       <view wx:if="{{version.reason}}" class="sub">修正原因：{{version.reason}}</view>
       <button wx:if="{{version.canSubmit}}" class="primary" data-id="{{version.id}}" data-action="submit" bindtap="transition" disabled="{{pending||busy}}">提交业主核对</button>
       <block wx:if="{{version.canDecide}}">
-        <button class="primary" data-id="{{version.id}}" data-action="confirm" bindtap="transition" disabled="{{pending||busy}}">确认本版交接现状</button>
-        <textarea data-id="{{version.id}}" bindinput="reason" value="{{returnReasons[version.id]}}" disabled="{{pending||busy}}" maxlength="500" placeholder="如有遗漏或不符，写明修正要求"/>
-        <button class="secondary" data-id="{{version.id}}" data-action="return" bindtap="transition" disabled="{{pending||busy}}">退回本版修正</button>
+        <button wx:if="{{version.canApprove}}" class="primary" data-id="{{version.id}}" data-action="confirm" bindtap="transition" disabled="{{pending||busy}}">确认本版交接现状</button>
+        <textarea wx:if="{{version.canReturn}}" data-id="{{version.id}}" bindinput="reason" value="{{returnReasons[version.id]}}" disabled="{{pending||busy}}" maxlength="500" placeholder="如有遗漏或不符，写明修正要求"/>
+        <button wx:if="{{version.canReturn}}" class="secondary" data-id="{{version.id}}" data-action="return" bindtap="transition" disabled="{{pending||busy}}">退回本版修正</button>
       </block>
     </view>
     <view wx:if="{{!versions.length}}" class="sub">暂无现状版本，不能视为已交接。</view>

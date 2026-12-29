@@ -112,8 +112,8 @@ try{
   const y=await direct('/api/onboarding',manager,'manager',null,{name:'QA 月报原件',ownerId:owner.identity.id});yardId=y.yard.id
   const z=(await M('/api/zones',{name:'QA 分区'})).zone
   point=(await M('/api/points',{zoneId:z.id,name:'QA 点位',type:'garden',shortNo:'QA1'})).point
-  const h=(await M('/api/handover',{items:[{pointId:point.id,kind:'normal',note:''}]})).version
-  await M('/api/handover/'+h.id+'/submit',{});await O('/api/handover/'+h.id+'/confirm',{})
+  const h=(await M('/api/handover',{custodyDeclaration:'none',custodyReason:'',custody:[],items:[{pointId:point.id,kind:'normal',note:''}]})).version
+  await M('/api/handover/'+h.id+'/submit',{expectedContentRevision:1});await O('/api/handover/'+h.id+'/confirm',{expectedContentRevision:1})
   const m=(await M('/api/mandates',{effectiveFrom:day(-1),effectiveTo:day(40),items:[{pointId:point.id,serviceCode:'clean',scopeDescription:'QA 清洁',pricingKind:'included',frequency:'共2次',feeLimitMinor:40000,acceptanceMode:'owner'}]})).version
   await M('/api/mandates/'+m.id+'/submit',{});await O('/api/mandates/'+m.id+'/confirm',{});await M('/api/onboarding/activate',{})
   const d=(await M('/api/observation-drafts',{pointId:point.id,source:'manual'})).draft

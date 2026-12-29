@@ -108,7 +108,7 @@ async function yard(name,o){
  const y=(await M('/api/onboarding',{name,ownerId:o.identity.id},null)).yard.id
  const m=(path,b)=>M(path,b,y),ow=(path,b)=>direct(path,o,'owner',y,b)
  const z=(await m('/api/zones',{name:'QA 分区'})).zone,p=(await m('/api/points',{zoneId:z.id,name:'QA 点位',type:'garden',shortNo:'P01'})).point
- const h=(await m('/api/handover',{items:[{pointId:p.id,kind:'normal',note:''}]})).version;await m('/api/handover/'+h.id+'/submit',{});await ow('/api/handover/'+h.id+'/confirm',{})
+ const h=(await m('/api/handover',{custodyDeclaration:'none',custodyReason:'',custody:[],items:[{pointId:p.id,kind:'normal',note:''}]})).version;await m('/api/handover/'+h.id+'/submit',{expectedContentRevision:1});await ow('/api/handover/'+h.id+'/confirm',{expectedContentRevision:1})
  const v=(await m('/api/mandates',{effectiveFrom:day(-1),effectiveTo:day(20),items:['daily','paused','work'].map(serviceCode=>({pointId:p.id,serviceCode,scopeDescription:'QA '+serviceCode,pricingKind:'included',frequency:'每日',feeLimitMinor:0,acceptanceMode:'manager'}))})).version
  await m('/api/mandates/'+v.id+'/submit',{});await ow('/api/mandates/'+v.id+'/confirm',{});await m('/api/onboarding/activate',{})
  async function plan(service,date){const c=(await m('/api/configs',{pointId:p.id,serviceCode:service,frequency:'daily',photoRule:'required-on-abnormal',problemOptions:['QA 异常'],assigneeId:'demo-manager',enabled:true})).config;const preview=(await m('/api/plans/preview',{configId:c.id,dates:[date],time:'23:59'})).preview;return m('/api/plans/'+preview.id+'/publish',{})}

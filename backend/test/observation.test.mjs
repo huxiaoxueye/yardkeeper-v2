@@ -96,8 +96,8 @@ async function setup(x){
  const m=(p,b={})=>x.m(p,b,y),o=(p,b={})=>x.o(p,b,y)
  const zone=ok(await m('/api/zones',{name:'观察分区'})).zone.id
  const point=ok(await m('/api/points',{zoneId:zone,name:'测试观察对象',type:'garden',shortNo:'P01'})).point.id
- const h=ok(await m('/api/handover',{items:[{pointId:point,kind:'normal',note:''}]})).version
- ok(await m('/api/handover/'+h.id+'/submit'));ok(await o('/api/handover/'+h.id+'/confirm'))
+ const h=ok(await m('/api/handover',{custodyDeclaration:'none',custodyReason:'',custody:[],items:[{pointId:point,kind:'normal',note:''}]})).version
+ ok(await m('/api/handover/'+h.id+'/submit',{expectedContentRevision:1}));ok(await o('/api/handover/'+h.id+'/confirm',{expectedContentRevision:1}))
  const items=['alpha','beta','gamma'].map(serviceCode=>({pointId:point,serviceCode,scopeDescription:'目视测试',frequency:'每日',pricingKind:'included',feeLimitMinor:0,acceptanceMode:'manager'}))
  const v=ok(await m('/api/mandates',{effectiveFrom:today,effectiveTo:future(15),items})).version
  ok(await m('/api/mandates/'+v.id+'/submit'));ok(await o('/api/mandates/'+v.id+'/confirm'));ok(await m('/api/onboarding/activate'))

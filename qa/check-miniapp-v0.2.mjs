@@ -127,6 +127,8 @@ try{
    assert.ok(p.data.items.every(x=>x.kind===''))
    const n=posts.length;await call(p,'create');assert.equal(posts.length,n)
    await call(p,'mark',data({id:pointA.id,kind:'existing-damage'}));await call(p,'note',data({id:pointA.id},'QA 合成接手前旧损'))
+   await call(p,'declaration',data({value:'listed'}));await call(p,'addCustody')
+   for(const [field,value] of Object.entries({pointId:0,kind:0,reference:'KEY-1',custodianId:0,status:'verified',amount:'0'}))await call(p,'custodyEdit',data({index:0,field,value},value))
    await call(p,'mark',data({id:pointB.id,kind:'not-inspected'}));await call(p,'note',data({id:pointB.id},'QA 当次未检查原因'))
    await call(p,'create');assert.equal(p.data.versions[0].state,'draft');handId=p.data.versions[0].id
    await transition(p,handId,'submit');assert.equal(p.data.versions[0].state,'submitted')
@@ -136,6 +138,7 @@ try{
  await run('S3-UI05','指定业主单独确认交接，不自动授权、不能启用或复写委托',async()=>{
    await pick('demo-owner',yardId,'owner')
    const p=await page('handover');assert.equal(p.data.canConfirm,true);assert.ok(p.data.versions[0].canDecide)
+   assert.equal(p.data.versions[0].custody[0].amount,'0');assert.ok(p.data.versions[0].custody[0].custodianName)
    await transition(p,handId,'confirm');assert.equal(p.data.versions[0].state,'confirmed')
    assert.ok(p.data.versions[0].items.some(x=>x.kind==='not-inspected'))
    const o=await page('onboarding');assert.equal(o.data.onboarding.authorizationEffective,false);assert.equal(o.data.canActivate,false)

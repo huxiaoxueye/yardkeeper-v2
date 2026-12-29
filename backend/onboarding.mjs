@@ -1,3 +1,4 @@
+import {custodyRead,writeCustody,verifyCustodyAction,managers,safeNote} from './custody.mjs'
 import {createHash,randomBytes,randomUUID} from 'node:crypto'
 const now=()=>new Date().toISOString()
 const digest=o=>createHash('sha256').update(JSON.stringify(o)).digest('hex')
@@ -131,7 +132,7 @@ function overview(db,yardId){
 }
 function handoverRow(db,r){
  return {id:r.id,yardId:r.yard_id,revision:r.revision,state:r.state,authorId:r.author_id,createdAt:r.created_at,submittedAt:r.submitted_at,confirmedBy:r.confirmed_by,confirmedAt:r.confirmed_at,reason:r.reason,
- items:db.prepare('SELECT point_id AS pointId,kind,note FROM handover_items WHERE yard_id=? AND handover_id=? ORDER BY point_id').all(r.yard_id,r.id)}
+ ...custodyRead(db,r),items:db.prepare('SELECT point_id AS pointId,kind,note FROM handover_items WHERE yard_id=? AND handover_id=? ORDER BY point_id').all(r.yard_id,r.id)}
 }
 function mandateRow(db,r){
  return {id:r.id,yardId:r.yard_id,revision:r.revision,state:r.state,authorId:r.author_id,createdAt:r.created_at,submittedAt:r.submitted_at,confirmedBy:r.confirmed_by,confirmedAt:r.confirmed_at,reason:r.reason,effectiveFrom:r.effective_from,effectiveTo:r.effective_to,
@@ -165,6 +166,14 @@ export async function dispatchOnboarding(db,demo,req,res,{identity,context,json,
  const point=(yard,p)=>{if(!db.prepare('SELECT 1 FROM points WHERE yard_id=? AND id=?').get(yard,p))notFound()}
  const event=(c,operation,id,reason=null)=>db.prepare('INSERT INTO v02_events VALUES(?,?,?,?,?,?,?,?)').run(randomUUID(),c.yard.id,c.i.id,c.role,operation,id,now(),reason)
  const emit=(r)=>{send(res,r.replayed?200:201,r);return true}
+ const handoverAccess=(c)=>{const r=onboard(c);if(!((c.role==='manager'&&c.i.id===r.manager_id)||(c.role==='owner'&&c.i.id===r.owner_id)))deny('仅本次指定接手管家及确认业主可阅览。');return r}
+ const handoverActions=(c,r,o,current,eligible)=>{
+  if(current?.id!==r.id||o.activated_at)return []
+  const valid=r.custody.every(x=>eligible.has(x.custodianId))
+  if(c.role==='manager'&&r.authorId===c.i.id&&r.state==='draft'&&valid)return ['submit']
+  if(c.role==='owner'&&r.authorId!==c.i.id&&r.state==='submitted')return valid?['confirm','return']:['return']
+  return []
+ }
  if(method==='GET'){
   if(path==='/api/onboarding/demo-owners'){
    const i=identity(db,req)
@@ -183,7 +192,17 @@ export async function dispatchOnboarding(db,demo,req,res,{identity,context,json,
   let r
   if(path==='/api/onboarding')r={onboarding:overview(db,yard)}
   if(path==='/api/zones')r={zones:db.prepare('SELECT id,yard_id AS yardId,name,sort_order AS sortOrder FROM zones WHERE yard_id=? ORDER BY sort_order,id').all(yard),points:db.prepare('SELECT p.id,p.yard_id AS yardId,p.name,p.type,p.status,d.zone_id AS zoneId,d.short_no AS shortNo FROM points p LEFT JOIN point_details d ON d.yard_id=p.yard_id AND d.id=p.id WHERE p.yard_id=? ORDER BY p.id').all(yard)}
-  if(path==='/api/handover')r={versions:db.prepare('SELECT * FROM handover_versions WHERE yard_id=? ORDER BY revision DESC').all(yard).map(row=>handoverRow(db,row))}
+  if(path==='/api/handover'){
+   const o=handoverAccess(c),current=latest(db,'handover_versions',yard)
+   const people=managers(db,yard),eligible=new Set(people.map(m=>m.id))
+   const rows=db.prepare("SELECT * FROM handover_versions WHERE yard_id=? AND (?=1 OR state NOT IN('draft','superseded')) ORDER BY revision DESC").all(yard,c.role==='manager'?1:0)
+   r={capabilities:{custodyVersion:1,evidenceVersion:0},managers:people,
+    allowedActions:c.role==='manager'&&!o.activated_at&&current?.state!=='submitted'?['create']:[],
+    versions:rows.map(row=>{
+     const v=handoverRow(db,row)
+     return {...v,allowedActions:handoverActions(c,v,o,current,eligible)}
+    })}
+  }
   if(path==='/api/mandates')r={versions:db.prepare('SELECT * FROM mandate_versions WHERE yard_id=? ORDER BY revision DESC').all(yard).map(row=>mandateRow(db,row))}
   if(path==='/api/public-intros')r={versions:db.prepare('SELECT * FROM public_intro_versions WHERE yard_id=? ORDER BY scope_key,revision DESC').all(yard).map(introRow),publicEnabled:!!db.prepare('SELECT public_enabled FROM yards WHERE id=?').get(yard).public_enabled}
   send(res,200,{...r,yardId:yard});return true
@@ -201,6 +220,7 @@ export async function dispatchOnboarding(db,demo,req,res,{identity,context,json,
    c={i,role:'manager',yard:{id:''}}
   }else c=context(db,req)
   const yard=c.yard.id
+  if(path==='/api/handover'||action?.[1]==='handover')handoverAccess(c)
   const clientId=str(body?.clientRequestId,'提交编号',100)
   const d=digest(canonical(body))
   const old=db.prepare('SELECT * FROM v02_receipts WHERE yard_key=? AND actor_id=? AND role=? AND operation=? AND client_id=?').get(yard,c.i.id,c.role,path,clientId)
@@ -260,7 +280,7 @@ export async function dispatchOnboarding(db,demo,req,res,{identity,context,json,
    event(c,'point:create',id);response={point:{id,yardId:yard,name,type,zoneId,shortNo,status:'not-recorded',code:null}}
   }else if(path==='/api/handover'||path==='/api/mandates'){
    const h=path.endsWith('handover'),table=h?'handover_versions':'mandate_versions'
-   shape(body,h?['items','clientRequestId']:['items','effectiveFrom','effectiveTo','clientRequestId']);managerDesignated(c)
+   shape(body,h?['items','clientRequestId','custodyDeclaration','custodyReason','custody']:['items','effectiveFrom','effectiveTo','clientRequestId']);managerDesignated(c)
    if(!Array.isArray(body.items)||!body.items.length||body.items.length>150)invalid('必须填写 1 至 150 项。')
    const previous=latest(db,table,yard)
    if(previous?.state==='submitted')conflict('当前版本待业主决定，请先完成该决定。')
@@ -277,7 +297,7 @@ export async function dispatchOnboarding(db,demo,req,res,{identity,context,json,
     const p=str(item.pointId,'点位',100);point(yard,p)
     if(h){
      const kind=choice(item.kind,['normal','existing-damage','not-inspected'],'现状')
-     const note=str(item.note,'事实或未检原因',1000,kind==='normal')
+     const note=str(item.note,'事实或未检原因',1000,kind==='normal');safeNote(note,invalid,false,1000)
      if(seen.has(p))invalid('同一点位不得重复登记现状。');seen.add(p)
      db.prepare('INSERT INTO handover_items VALUES(?,?,?,?,?)').run(yard,id,p,kind,note)
     }else{
@@ -289,13 +309,16 @@ export async function dispatchOnboarding(db,demo,req,res,{identity,context,json,
      db.prepare('INSERT INTO mandate_items VALUES(?,?,?,?,?,?,?,?,?)').run(yard,id,p,service,str(item.scopeDescription,'范围',1000),price,str(item.frequency,'频次',100,price==='excluded'),amount,choice(item.acceptanceMode,['owner','manager'],'验收方式'))
     }
    }
+   if(h)writeCustody(db,yard,id,body,invalid)
    event(c,h?'handover:draft':'mandate:draft',id)
    const row=db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(id);response={version:h?handoverRow(db,row):mandateRow(db,row)}
   }else if(action&&action[1]!=='public-intros'){
    const [,kind,id,op]=action,h=kind==='handover',table=h?'handover_versions':'mandate_versions'
    if(!['submit','confirm','return'].includes(op))notFound()
-   shape(body,['clientRequestId','reason'])
+   shape(body,h?['clientRequestId','reason','expectedContentRevision']:['clientRequestId','reason'])
    const r=db.prepare(`SELECT * FROM ${table} WHERE yard_id=? AND id=?`).get(yard,id);if(!r)notFound()
+   if(h&&op!=='return')verifyCustodyAction(db,r,body,conflict)
+   if(h&&op==='return'&&(r.custody_declaration!==null||body.expectedContentRevision!==undefined)&&body.expectedContentRevision!==r.content_revision)conflict('内容版本已变化，请重新核对。')
    if(latest(db,table,yard).id!==id)conflict('此版本已经不是当前版本。')
    if(op==='submit'){
     managerDesignated(c)
@@ -310,6 +333,7 @@ export async function dispatchOnboarding(db,demo,req,res,{identity,context,json,
     if(r.author_id===c.i.id)deny('不得切换身份自行确认。')
     if(r.state!=='submitted')conflict('仅待确认版本可决定。')
     const reason=op==='return'?str(body.reason,'修正原因',1000):null
+    if(h&&reason)safeNote(reason,invalid,false,1000)
     if(op==='confirm'){
      const n=db.prepare('SELECT count(*) AS n FROM points WHERE yard_id=?').get(yard).n
      const covered=db.prepare(`SELECT count(DISTINCT point_id) AS n FROM ${h?'handover_items':'mandate_items'} WHERE yard_id=? AND ${h?'handover_id':'mandate_id'}=?`).get(yard,id).n

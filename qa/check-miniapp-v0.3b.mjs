@@ -126,8 +126,8 @@ try{
    const p=(await direct('/api/points',manager,'manager',yardId,{zoneId:z.id,name,type:'garden',shortNo})).point;ps.push({...p,service})
   }
   ;[pA,pB,pC,pD]=ps
-  const h=(await direct('/api/handover',manager,'manager',yardId,{items:ps.map(p=>({pointId:p.id,kind:'normal',note:''}))})).version
-  await direct('/api/handover/'+h.id+'/submit',manager,'manager',yardId,{});await direct('/api/handover/'+h.id+'/confirm',owner,'owner',yardId,{})
+  const h=(await direct('/api/handover',manager,'manager',yardId,{custodyDeclaration:'none',custodyReason:'',custody:[],items:ps.map(p=>({pointId:p.id,kind:'normal',note:''}))})).version
+  await direct('/api/handover/'+h.id+'/submit',manager,'manager',yardId,{expectedContentRevision:1});await direct('/api/handover/'+h.id+'/confirm',owner,'owner',yardId,{expectedContentRevision:1})
   const m=(await direct('/api/mandates',manager,'manager',yardId,{effectiveFrom:day(-10),effectiveTo:day(200),items:ps.map(p=>({pointId:p.id,serviceCode:p.service,scopeDescription:'QA 巡查授权',pricingKind:'included',frequency:'每周一次',feeLimitMinor:0,acceptanceMode:'manager'}))})).version
   await direct('/api/mandates/'+m.id+'/submit',manager,'manager',yardId,{});await direct('/api/mandates/'+m.id+'/confirm',owner,'owner',yardId,{})
   await direct('/api/onboarding/activate',manager,'manager',yardId,{})

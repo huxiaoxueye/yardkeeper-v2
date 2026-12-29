@@ -1,4 +1,4 @@
-# 院管家 V2 v0.5.2 API（本地演示；非微信联调）
+# 院管家 V2 v0.5.3 API（本地演示；非微信联调）
 
 - Node.js 24+，SQLite 单实例；演示数据库与非演示数据库严格分离。
 - 所有响应为 JSON，成功返回对应对象，失败 `{error:{code,message}}`；`Cache-Control: no-store`。
@@ -66,9 +66,9 @@
 | GET /api/zones | `{yardId,zones:[{id,yardId,name,sortOrder}],points:[{id,yardId,name,type,status,zoneId,shortNo}]}` |
 | POST /api/zones | 草稿指定 manager，`{name,clientRequestId}` -> `{yardId,zone,replayed}` |
 | POST /api/points | 草稿指定 manager，`{zoneId,name,type,shortNo,clientRequestId}` -> `{yardId,point:{id,yardId,name,type,zoneId,shortNo,status:"not-recorded",code:null},replayed}` |
-| GET /api/handover | `{yardId,versions:[{id,yardId,revision,state,authorId,createdAt,submittedAt,confirmedBy,confirmedAt,reason,items:[{pointId,kind,note}]}]}` |
-| POST /api/handover | 指定 manager 草稿，`{items:[{pointId,kind,note}],clientRequestId}`，kind 含 normal/existing-damage/not-inspected，后两种必填原因 |
-| POST /api/handover/:id/submit 或 /confirm 或 /return | `{clientRequestId,reason?}`；退回必填原因，指定 manager 提交、指定 owner 确认/退回；`{yardId,version,onboarding,replayed}` |
+| GET /api/handover | 返回 yardId、capabilities、allowedActions、managers、versions，见下文 v0.5.3 |
+| POST /api/handover | 指定 manager 草稿，`{items:[{pointId,kind,note}],custodyDeclaration,custodyReason,custody,clientRequestId}`，kind 含 normal/existing-damage/not-inspected，后两种必填原因 |
+| POST /api/handover/:id/submit 或 /confirm 或 /return | `{clientRequestId,expectedContentRevision,reason?}`；退回必填原因，指定 manager 提交、指定 owner 确认/退回；`{yardId,version,onboarding,replayed}` |
 | GET /api/mandates | `{yardId,versions:[...现状版本公共字段+effectiveFrom/effectiveTo/items]}` |
 | POST /api/mandates | `{effectiveFrom:"YYYY-MM-DD",effectiveTo:"YYYY-MM-DD",items:[{pointId,serviceCode,scopeDescription,pricingKind:"included"|"quoted"|"excluded",frequency,feeLimitMinor,acceptanceMode:"owner"|"manager"}],clientRequestId}`，整数分，excluded 金额0，非 excluded 需填写频次 |
 | POST /api/mandates/:id/submit 或 /confirm 或 /return | 与现状同类入参与返回，独立确认，不从现状推导授权 |
@@ -247,3 +247,11 @@ Node24：
 - 必须有同院同点真实异常来源、同源已关闭工单、完工质量认可、费用已结清或明确无费、未清授权额度为0、无未结费用争议、同院归属实际原件完整性校验。明确确认并不证明现场真实性、正式签字或付款完成。
 - 问题原始行及证据保留；独立事件使 GET 问题（含工单详情）显示 resolved，已结案不再计当前风险及新生成月报未结；旧已发布月报和原始观察不回写。已结案禁补进展/附加新异常、不可直接撤销结案或补正结案来源；发现新问题另报。无工单风险接受、取消工单结案、已结案更正/重开需另行明确业务规则，均未实现。无新增收费、在线支付或实际签字。
 - 数据库迁移 schema8 保留前1至7迁移和原数据。旧版本拒绝打开新库。备份仍使用全库一致性校验。真实旧tag迁移、原件和旧月报保持独立验收。
+
+## v0.5.3 保管物交接（schema 9）
+
+指定管家和业主按本院权限读取。业主不可见未提交草稿。GET 返回 `capabilities:{custodyVersion:1,evidenceVersion:0}` 和 `managers:[{id,name,yardId}]`。列表顶层可用 create，单版本按当前状态提供 submit、confirm、return。每次写入重新核权。
+
+- 新建必须传 custodyDeclaration、custodyReason 和 custody。listed 必须有 1 至 100 项，none 表示实际核对无对象，unverified 必须写整体未核原因。后两种传空清单，无说明传空字符串。
+- 行包含 `{pointId,kind,reference,unit,status,amount,reason,custodianId}`。编号如 KEY-1，同点位同类不得重复。key、access-card、remote 对应把、张、个，最多六位非负整数。water-meter、electric-meter 对应 m³、kWh，整数最多九位、小数最多三位。verified 用十进制字符串，零也须明填。unverified 传 null 和非空原因。责任人须为本院有效管家，读取返回当时 custodianName 快照。
+- 版本增加以上声明、清单、contentRevision 和空 evidence。新版本内容不可改，提交、确认和退回须传该版 expectedContentRevision（当前为 1）。资格失效只可退回修正或另建草稿。历史未登记为 null、内容版本 0，兼容旧状态请求。交接 revision 和内容版本分别表示交接批次和批次内内容，退回需另建新批次。

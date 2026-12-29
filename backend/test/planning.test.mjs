@@ -32,8 +32,8 @@ async function setup(a){
   {pointId:p,serviceCode:'ambiguous',scopeDescription:'不明确节律',pricingKind:'included',frequency:'每月两三次',feeLimitMinor:0,acceptanceMode:'manager'},
   {pointId:q,serviceCode:'once',scopeDescription:'一次观察',pricingKind:'included',frequency:'仅一次',feeLimitMinor:0,acceptanceMode:'manager'},
   {pointId:q,serviceCode:'quoted',scopeDescription:'另报清理',pricingKind:'quoted',frequency:'每周',feeLimitMinor:1000,acceptanceMode:'owner'}]
- const h=ok(await m('/api/handover',{items:[{pointId:p,kind:'normal',note:''},{pointId:q,kind:'existing-damage',note:'遗留损坏'}]})).version
- ok(await m('/api/handover/'+h.id+'/submit'));ok(await o('/api/handover/'+h.id+'/confirm'))
+ const h=ok(await m('/api/handover',{custodyDeclaration:'none',custodyReason:'',custody:[],items:[{pointId:p,kind:'normal',note:''},{pointId:q,kind:'existing-damage',note:'遗留损坏'}]})).version
+ ok(await m('/api/handover/'+h.id+'/submit',{expectedContentRevision:1}));ok(await o('/api/handover/'+h.id+'/confirm',{expectedContentRevision:1}))
  const v=ok(await m('/api/mandates',{effectiveFrom:day,effectiveTo:datePlus(100),items:mandateItems})).version
  ok(await m('/api/mandates/'+v.id+'/submit'));ok(await o('/api/mandates/'+v.id+'/confirm'))
  return {manager,owner,other,dual,yard,m,o,get,p,q,v}
@@ -41,7 +41,7 @@ async function setup(a){
 test('01 migration and no plan without activated authorized mandate',async()=>{
  const a=await launch()
  try{
-  assert.deepEqual(a.db.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(x=>x.version),[1,2,3,4,5,6,7,8])
+  assert.deepEqual(a.db.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(x=>x.version),[1,2,3,4,5,6,7,8,9])
   assert.equal(a.db.prepare('SELECT checksum FROM schema_migrations WHERE version=4').get().checksum,PLANNING_SCHEMA_CHECKSUM)
   const x=await setup(a)
   const r=ok(await x.get('/api/configs'),200);assert.equal(r.authorizationEffective,false);assert.equal(r.eligibleServices.length,0)

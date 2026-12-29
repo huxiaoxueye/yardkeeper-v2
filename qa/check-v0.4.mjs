@@ -34,7 +34,7 @@ const ctx=(s,yard,role)=>({s,yard,role})
 const login=async id=>ok(await req('/api/demo/session',{method:'POST',body:{identityId:id}}))
 const post=(path,c,body={})=>req(path,{...c,method:'POST',body:{clientRequestId:randomUUID(),...body}})
 const get=(path,c,extra={})=>req(path,{...c,...extra})
-const transition=(kind,id,op,c,body={})=>post('/api/'+kind+'/'+id+'/'+op,c,body)
+const transition=(kind,id,op,c,body={})=>post('/api/'+kind+'/'+id+'/'+op,c,kind==='handover'?{expectedContentRevision:1,...body}:body)
 const manager=await login('demo-manager'),owner=await login('demo-owner'),other=await login('demo-owner-other'),dual=await login('demo-dual')
 
 const scope=[{code:'clean',description:'QA 清洁'}],expanded=[...scope,{code:'replace',description:'QA 更换'}]
@@ -49,7 +49,7 @@ async function setup(frequency='共2次',feeLimitMinor=40000){
  const mc=ctx(manager,yard,'manager'),oc=ctx(owner,yard,'owner')
  const z=ok(await post('/api/zones',mc,{name:'QA 分区'})).zone
  const point=ok(await post('/api/points',mc,{zoneId:z.id,name:'QA 点位',type:'garden',shortNo:'QA-1'})).point
- const h=ok(await post('/api/handover',mc,{items:[{pointId:point.id,kind:'normal',note:''}]})).version
+ const h=ok(await post('/api/handover',mc,{custodyDeclaration:'none',custodyReason:'',custody:[],items:[{pointId:point.id,kind:'normal',note:''}]})).version
  ok(await transition('handover',h.id,'submit',mc));ok(await transition('handover',h.id,'confirm',oc))
  const m=ok(await post('/api/mandates',mc,{effectiveFrom:day(-1),effectiveTo:day(180),items:[{pointId:point.id,serviceCode:'clean',scopeDescription:scope[0].description,pricingKind:'included',frequency,feeLimitMinor,acceptanceMode:'owner'}]})).version
  ok(await transition('mandates',m.id,'submit',mc));ok(await transition('mandates',m.id,'confirm',oc));ok(await post('/api/onboarding/activate',mc))

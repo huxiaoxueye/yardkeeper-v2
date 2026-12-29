@@ -120,7 +120,7 @@ test('actual V0.4 HTTP lifecycle across Shanghai month boundary, report version/
    await x.close()
    const migrated=await launch(file)
    Object.assign(x,migrated)
-   assert.deepEqual(x.db.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(r=>r.version),[1,2,3,4,5,6,7,8])
+   assert.deepEqual(x.db.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(r=>r.version),[1,2,3,4,5,6,7,8,9])
    for(const name of tables)assert.deepEqual(x.db.prepare('SELECT * FROM '+name+' ORDER BY rowid').all(),old[name],name)
    assert.equal(x.db.prepare('PRAGMA foreign_key_check').all().length,0)
    assert.throws(()=>createBaselineApp({demo:true,dbPath:file}),/Unsupported or inconsistent schema migration/)

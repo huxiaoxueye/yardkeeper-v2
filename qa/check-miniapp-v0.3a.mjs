@@ -104,9 +104,9 @@ try{
    const a=await direct('/api/onboarding',manager,'manager',null,{name:'QA 计划页面院',ownerId:'demo-owner'});yardId=a.yard.id
    const z=(await direct('/api/zones',manager,'manager',yardId,{name:'QA 计划分区'})).zone
    point=(await direct('/api/points',manager,'manager',yardId,{zoneId:z.id,name:'QA 页面点位',type:'garden',shortNo:'P-1'})).point
-   const h=(await direct('/api/handover',manager,'manager',yardId,{items:[{pointId:point.id,kind:'normal',note:''}]})).version
-   await direct('/api/handover/'+h.id+'/submit',manager,'manager',yardId,{})
-   await direct('/api/handover/'+h.id+'/confirm',owner,'owner',yardId,{})
+   const h=(await direct('/api/handover',manager,'manager',yardId,{custodyDeclaration:'none',custodyReason:'',custody:[],items:[{pointId:point.id,kind:'normal',note:''}]})).version
+   await direct('/api/handover/'+h.id+'/submit',manager,'manager',yardId,{expectedContentRevision:1})
+   await direct('/api/handover/'+h.id+'/confirm',owner,'owner',yardId,{expectedContentRevision:1})
    const m=(await direct('/api/mandates',manager,'manager',yardId,{effectiveFrom:day(-10),effectiveTo:day(200),items:[
     {pointId:point.id,serviceCode:'weekly-inspection',scopeDescription:'QA 包含观察',pricingKind:'included',frequency:'每周一次',feeLimitMinor:100,acceptanceMode:'manager'},
     {pointId:point.id,serviceCode:'extra',scopeDescription:'QA 另报',pricingKind:'quoted',frequency:'每周一次',feeLimitMinor:100,acceptanceMode:'owner'}

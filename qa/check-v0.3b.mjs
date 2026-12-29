@@ -34,7 +34,7 @@ const ctx=(s,yard,role)=>({s,yard,role})
 const login=async id=>ok(await req('/api/demo/session',{method:'POST',body:{identityId:id}}))
 const post=(path,c,body={})=>req(path,{...c,method:'POST',body:{clientRequestId:randomUUID(),...body}})
 const get=(path,c,extra={})=>req(path,{...c,...extra})
-const transition=(kind,id,op,c,body={})=>post('/api/'+kind+'/'+id+'/'+op,c,body)
+const transition=(kind,id,op,c,body={})=>post('/api/'+kind+'/'+id+'/'+op,c,kind==='handover'?{expectedContentRevision:1,...body}:body)
 const manager=await login('demo-manager'),owner=await login('demo-owner'),other=await login('demo-owner-other'),dual=await login('demo-dual')
 let a,b,pa,pm,pn,pu,pb,ta,tm1,tm2,tn,tu,code,deadCode,draft1,photo,observation,issue,manual,abnormalPhoto
 let req1,badPayload,manualObs,unknownObs,riskConfig
@@ -44,7 +44,7 @@ async function build(y,defs){
  const z=ok(await post('/api/zones',y.manager,{name:'QA 检查分区'})).zone
  const ps=[]
  for(const [name,shortNo,services] of defs){const p=ok(await post('/api/points',y.manager,{zoneId:z.id,name,type:'garden',shortNo})).point;ps.push({...p,services})}
- let h=ok(await post('/api/handover',y.manager,{items:ps.map(p=>({pointId:p.id,kind:'normal',note:''}))})).version
+ let h=ok(await post('/api/handover',y.manager,{custodyDeclaration:'none',custodyReason:'',custody:[],items:ps.map(p=>({pointId:p.id,kind:'normal',note:''}))})).version
  await transition('handover',h.id,'submit',y.manager).then(ok);await transition('handover',h.id,'confirm',y.owner).then(ok)
  const items=ps.flatMap(p=>p.services.map(serviceCode=>({pointId:p.id,serviceCode,scopeDescription:'QA 巡查授权',pricingKind:'included',frequency:'每周一次',feeLimitMinor:0,acceptanceMode:'manager'})))
  const m=ok(await post('/api/mandates',y.manager,{effectiveFrom:day(-30),effectiveTo:day(200),items})).version

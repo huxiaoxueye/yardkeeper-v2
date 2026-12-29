@@ -83,16 +83,16 @@ test('03–14 complete HTTP workflow, separate versions, denied self-confirm, au
   const hItems=()=>[{pointId:p1.id,kind:'normal',note:''},{pointId:p2.id,kind:'existing-damage',note:'合成既有破损'},{pointId:p3.id,kind:'not-inspected',note:'尚未准入'}]
   const mandateItems=()=>[{pointId:p1.id,serviceCode:'garden',scopeDescription:'只检查',pricingKind:'included',frequency:'每周',feeLimitMinor:0,acceptanceMode:'manager'},{pointId:p2.id,serviceCode:'drainage',scopeDescription:'另报价清理',pricingKind:'quoted',frequency:'每月',feeLimitMinor:20000,acceptanceMode:'owner'},{pointId:p3.id,serviceCode:'lock',scopeDescription:'不管理',pricingKind:'excluded',frequency:'',feeLimitMinor:0,acceptanceMode:'owner'}]
   await t.test('04 partial handover submit blocked; existing damage and uninspected preserved',async()=>{
-   assert.equal((await m('/api/handover',{items:[{pointId:p3.id,kind:'not-inspected',note:''}]})).s,400)
-   const partial=good(await m('/api/handover',{items:[hItems()[0]]})).version
-   assert.equal((await m('/api/handover/'+partial.id+'/submit')).s,409)
-   h=good(await m('/api/handover',{items:hItems()})).version
-   assert.equal((await m('/api/handover/'+partial.id+'/submit')).s,409)
-   assert.equal(good(await m('/api/handover/'+h.id+'/submit')).version.state,'submitted')
-   assert.equal((await m('/api/handover/'+h.id+'/confirm')).s,403)
-   assert.equal((await a.post('/api/handover/'+h.id+'/confirm',other,yard,'owner')).s,403)
-   assert.equal((await o('/api/handover/'+h.id+'/return',{reason:''})).s,400)
-   assert.equal(good(await o('/api/handover/'+h.id+'/confirm')).version.state,'confirmed')
+   assert.equal((await m('/api/handover',{custodyDeclaration:'none',custodyReason:'',custody:[],items:[{pointId:p3.id,kind:'not-inspected',note:''}]})).s,400)
+   const partial=good(await m('/api/handover',{custodyDeclaration:'none',custodyReason:'',custody:[],items:[hItems()[0]]})).version
+   assert.equal((await m('/api/handover/'+partial.id+'/submit',{expectedContentRevision:1})).s,409)
+   h=good(await m('/api/handover',{custodyDeclaration:'none',custodyReason:'',custody:[],items:hItems()})).version
+   assert.equal((await m('/api/handover/'+partial.id+'/submit',{expectedContentRevision:1})).s,409)
+   assert.equal(good(await m('/api/handover/'+h.id+'/submit',{expectedContentRevision:1})).version.state,'submitted')
+   assert.equal((await m('/api/handover/'+h.id+'/confirm',{expectedContentRevision:1})).s,403)
+   assert.equal((await a.post('/api/handover/'+h.id+'/confirm',other,yard,'owner',{expectedContentRevision:1})).s,403)
+   assert.equal((await o('/api/handover/'+h.id+'/return',{expectedContentRevision:1,reason:''})).s,400)
+   assert.equal(good(await o('/api/handover/'+h.id+'/confirm',{expectedContentRevision:1})).version.state,'confirmed')
    const row=good(await list('/api/handover'),200).versions[0]
    assert.equal(row.items.find(i=>i.pointId===p2.id).kind,'existing-damage')
    assert.equal(row.items.find(i=>i.pointId===p3.id).kind,'not-inspected')
@@ -195,10 +195,10 @@ test('03–14 complete HTTP workflow, separate versions, denied self-confirm, au
    a.app.db.prepare("INSERT INTO memberships(identity_id,yard_id,role) VALUES('demo-dual',?,'owner')").run(newYard)
    const dz=good(await a.post('/api/zones',dual,newYard,'manager',{name:'分区'})).zone
    const dp=good(await a.post('/api/points',dual,newYard,'manager',{zoneId:dz.id,name:'点位',type:'garden',shortNo:'P1'})).point
-   const dh=good(await a.post('/api/handover',dual,newYard,'manager',{items:[{pointId:dp.id,kind:'normal',note:''}]})).version
-   good(await a.post('/api/handover/'+dh.id+'/submit',dual,newYard,'manager'))
-   assert.equal((await a.post('/api/handover/'+dh.id+'/confirm',dual,newYard,'owner')).s,403)
-   assert.equal(good(await a.post('/api/handover/'+dh.id+'/confirm',owner,newYard,'owner')).version.state,'confirmed')
+   const dh=good(await a.post('/api/handover',dual,newYard,'manager',{custodyDeclaration:'none',custodyReason:'',custody:[],items:[{pointId:dp.id,kind:'normal',note:''}]})).version
+   good(await a.post('/api/handover/'+dh.id+'/submit',dual,newYard,'manager',{expectedContentRevision:1}))
+   assert.equal((await a.post('/api/handover/'+dh.id+'/confirm',dual,newYard,'owner',{expectedContentRevision:1})).s,403)
+   assert.equal(good(await a.post('/api/handover/'+dh.id+'/confirm',owner,newYard,'owner',{expectedContentRevision:1})).version.state,'confirmed')
   })
   await t.test('13 expiry/revocation does not leave effective authorization; no fake work',async()=>{
    a.app.db.prepare("UPDATE memberships SET active=0 WHERE yard_id=? AND identity_id='demo-owner' AND role='owner'").run(yard)

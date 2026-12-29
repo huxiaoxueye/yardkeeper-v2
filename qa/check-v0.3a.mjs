@@ -24,7 +24,7 @@ const login=async id=>ok(await req('/api/demo/session',{method:'POST',body:{iden
 const post=(path,c,body={})=>req(path,{...c,method:'POST',body:{clientRequestId:randomUUID(),...body}})
 const get=(path,c)=>req(path,c)
 const current=async c=>ok(await get('/api/onboarding',c)).onboarding
-const transition=(kind,id,op,c,body={})=>post('/api/'+kind+'/'+id+'/'+op,c,body)
+const transition=(kind,id,op,c,body={})=>post('/api/'+kind+'/'+id+'/'+op,c,kind==='handover'?{expectedContentRevision:1,...body}:body)
 const years={effectiveFrom:'2020-01-01',effectiveTo:'2099-01-01'}
 const scan=(code,c)=>get('/api/scan/'+code,c)
 const manager=await login('demo-manager'),owner=await login('demo-owner'),other=await login('demo-owner-other'),dual=await login('demo-dual')
@@ -37,7 +37,7 @@ async function point(y,name,type,shortNo){
  return ok(await post('/api/points',y.manager,{zoneId:z.id,name,type,shortNo})).point
 }
 async function activate(y,points){
- const h=ok(await post('/api/handover',y.manager,{items:points.map(p=>({pointId:p.id,kind:'normal',note:''}))})).version
+ const h=ok(await post('/api/handover',y.manager,{custodyDeclaration:'none',custodyReason:'',custody:[],items:points.map(p=>({pointId:p.id,kind:'normal',note:''}))})).version
  ok(await transition('handover',h.id,'submit',y.manager));ok(await transition('handover',h.id,'confirm',y.owner))
  const items=points.flatMap((p,i)=>[
    {pointId:p.id,serviceCode:'weekly-inspection',scopeDescription:'QA 套餐内巡查',pricingKind:'included',frequency:'每周一次',feeLimitMinor:0,acceptanceMode:'manager'},

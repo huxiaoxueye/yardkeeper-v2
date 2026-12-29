@@ -186,7 +186,7 @@ try{
   await run('S4-M04','新 schema6 保留旧授权、事实、公开版本与目标码',async()=>{
     const x=onboardSample
     assert.deepEqual(ok(await req('/api/onboarding',x.oc)).onboarding,x.overview)
-    assert.deepEqual(ok(await req('/api/handover',x.oc)).versions.find(v=>v.id===x.h.id),x.h)
+    assert.deepEqual(ok(await req('/api/handover',x.oc)).versions.find(v=>v.id===x.h.id),{...x.h,custodyDeclaration:null,custodyReason:"",custody:[],contentRevision:0,evidence:[],allowedActions:[]})
     assert.deepEqual(ok(await req('/api/mandates',x.oc)).versions.find(v=>v.id===x.m.id),x.m)
     assert.deepEqual(ok(await req('/api/public-intros',x.oc)).versions.find(v=>v.id===x.pub.id),x.pub)
     assert.deepEqual(ok(await req('/api/scan/'+x.pt.code)),x.scanned)

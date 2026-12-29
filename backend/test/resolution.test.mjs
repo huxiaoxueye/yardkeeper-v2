@@ -37,13 +37,13 @@ async function launch(path=':memory:',factory=createApp){
  x.post=(p,token,y,role,b={})=>{clock+=1000;return http(p,token,y,role,{clientRequestId:x.key(),...b})}
  await x.relogin();return x
 }
-async function setup(x){
+async function setup(x,{legacy=false}={}){
  const y=ok(await x.post('/api/onboarding',x.manager,null,'manager',{name:'合成真实月报院',ownerId:'demo-owner'}),201).yard.id
  const m=(p,b={})=>x.post(p,x.manager,y,'manager',b),o=(p,b={})=>x.post(p,x.owner,y,'owner',b),get=(p,actor=x.manager,role='manager')=>x.http(p,actor,y,role)
  const zone=ok(await m('/api/zones',{name:'合成分区'}),201).zone.id
  const point=ok(await m('/api/points',{zoneId:zone,name:'合成点位',type:'garden',shortNo:'P01'}),201).point.id
- const hand=ok(await m('/api/handover',{items:[{pointId:point,kind:'normal',note:''}]}),201).version
- ok(await m('/api/handover/'+hand.id+'/submit'),201);ok(await o('/api/handover/'+hand.id+'/confirm'),201)
+ const hand=ok(await m('/api/handover',{...(legacy?{}:{custodyDeclaration:'none',custodyReason:'',custody:[]}),items:[{pointId:point,kind:'normal',note:''}]}),201).version
+ ok(await m('/api/handover/'+hand.id+'/submit',legacy?{}:{expectedContentRevision:1}),201);ok(await o('/api/handover/'+hand.id+'/confirm',legacy?{}:{expectedContentRevision:1}),201)
  const mandate=ok(await m('/api/mandates',{effectiveFrom:today(),effectiveTo:future(18),items:[{pointId:point,serviceCode:'clean',scopeDescription:S1[0].description,frequency:'共2次',pricingKind:'included',feeLimitMinor:40000,acceptanceMode:'owner'},{pointId:point,serviceCode:'inspect',scopeDescription:'合成每日巡查',frequency:'每日',pricingKind:'included',feeLimitMinor:0,acceptanceMode:'manager'}]}),201).version
  ok(await m('/api/mandates/'+mandate.id+'/submit'),201);ok(await o('/api/mandates/'+mandate.id+'/confirm'),201);ok(await m('/api/onboarding/activate'),201)
  const cfg=ok(await m('/api/configs',{pointId:point,serviceCode:'inspect',assigneeId:'demo-manager',enabled:true,photoRule:'required-on-abnormal',problemOptions:['其他']}),201).config
@@ -197,7 +197,7 @@ test('exact v0.5.1 schema7 cold migration preserves prior issues, cancelled work
   assert.equal(prior,'9e1f361ea757b1888d558cbbca9c5ba7e0f0bfa5')
   const tar=execFileSync('git',['archive',prior,'backend'],{cwd:repo,maxBuffer:16*1024*1024});execFileSync('tar',['-xf','-','-C',dir],{input:tar})
   const {createApp:oldFactory}=await import(pathToFileURL(join(dir,'backend','server.mjs')).href)
-  x=await launch(file,oldFactory);const s=await setup(x);const z=await s.observation()
+  x=await launch(file,oldFactory);const s=await setup(x,{legacy:true});const z=await s.observation()
   const w=ok(await s.m('/api/issues/'+z.issue.id+'/to-work-order',{responsibleId:'demo-manager',scope:S1}),201).receipt.order
   ok(await s.command(w.id,'cancel',{reason:'取消不等于解决'}))
   const d=ok(await s.m('/api/reports/preview',{month:'2026-11'}),201).report
@@ -207,7 +207,7 @@ test('exact v0.5.1 schema7 cold migration preserves prior issues, cancelled work
   assert.equal(old.schema_migrations.length,7);await x.close();x=null
   x=await launch(file)
   for(const name of tables){const rows=x.db.prepare('SELECT * FROM '+name+' ORDER BY rowid').all();assert.deepEqual(name==='schema_migrations'?rows.slice(0,7):rows,old[name],name)}
-  assert.equal(x.db.prepare('SELECT max(version) n FROM schema_migrations').get().n,8)
+  assert.equal(x.db.prepare('SELECT max(version) n FROM schema_migrations').get().n,9)
   assert.equal(x.db.prepare('SELECT count(*) n FROM issue_resolutions').get().n,0)
   assert.equal(x.db.prepare('PRAGMA foreign_key_check').all().length,0)
   const read=ok(await x.http('/api/reports/'+report.id,x.owner,s.y,'owner')).report;assert.deepEqual(read.content,report.content)

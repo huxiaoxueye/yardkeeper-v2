@@ -33,13 +33,13 @@ async function launch(t,{factory=createApp,dbPath=':memory:'}={}){
  const post=(p,token,y,role,x={})=>http(p,token,y,role,{clientRequestId:key(),...x})
  return {app,db,http,post,manager,owner,dual,other,third,key,close}
 }
-async function setup(x,{frequency='共2次',feeLimitMinor=40000,mode='owner'}={}){
+async function setup(x,{legacy=false,frequency='共2次',feeLimitMinor=40000,mode='owner'}={}){
  const y=ok(await x.post('/api/onboarding',x.manager,null,'manager',{name:'合成测试院',ownerId:'demo-owner'}),201).yard.id
  const m=(p,b)=>x.post(p,x.manager,y,'manager',b),o=(p,b)=>x.post(p,x.owner,y,'owner',b),get=(p,actor=x.manager,role='manager')=>x.http(p,actor,y,role)
  const zone=ok(await m('/api/zones',{name:'测试分区'}),201).zone.id
  const point=ok(await m('/api/points',{zoneId:zone,name:'测试对象',type:'garden',shortNo:'P01'}),201).point.id
- const hand=ok(await m('/api/handover',{items:[{pointId:point,kind:'normal',note:''}]}),201).version
- ok(await m('/api/handover/'+hand.id+'/submit'),201);ok(await o('/api/handover/'+hand.id+'/confirm'),201)
+ const hand=ok(await m('/api/handover',{...(legacy?{}:{custodyDeclaration:'none',custodyReason:'',custody:[]}),items:[{pointId:point,kind:'normal',note:''}]}),201).version
+ ok(await m('/api/handover/'+hand.id+'/submit',legacy?{}:{expectedContentRevision:1}),201);ok(await o('/api/handover/'+hand.id+'/confirm',legacy?{}:{expectedContentRevision:1}),201)
  const mandate=ok(await m('/api/mandates',{effectiveFrom:today,effectiveTo:future(15),items:[{pointId:point,serviceCode:'clean',scopeDescription:S1[0].description,frequency,pricingKind:'included',feeLimitMinor,acceptanceMode:mode}]}),201).version
  ok(await m('/api/mandates/'+mandate.id+'/submit'),201);ok(await o('/api/mandates/'+mandate.id+'/confirm'),201);ok(await m('/api/onboarding/activate'),201)
  const newIssue=async({photo=true,safe=false}={})=>{
@@ -67,7 +67,7 @@ async function setup(x,{frequency='共2次',feeLimitMinor=40000,mode='owner'}={}
 }
 test('H01 actual v0.3b issue/source uploaded photo, role lists and private order source; duplicates rejected',async t=>{
  const x=await launch(t),s=await setup(x),src=await s.newIssue()
- const mem=x.db.prepare('SELECT * FROM schema_migrations ORDER BY version').all();assert.equal(mem.at(-1).version,8)
+ const mem=x.db.prepare('SELECT * FROM schema_migrations ORDER BY version').all();assert.equal(mem.at(-1).version,9)
  const l=ok(await s.get('/api/work-orders'));assert.equal(l.eligibleIssues[0].id,src.issue.id);assert.deepEqual(l.allowedActions,['create'])
  const w=await s.makeOrder(src.issue),d=await s.detail(w.id);assert.equal(d.issue.originNumber,src.issue.id);assert.equal(d.issue.evidenceRefs[0],src.attachment.id)
  assert.equal(d.evidenceOptions[0].kind,'source');assert(!d.allowedActions.includes('start'))
@@ -182,7 +182,7 @@ test('H07 lost receipt same-key replay, genuine stale draft blocked and explicit
  assert.equal(x.db.prepare('SELECT count(*) n FROM attachment_originals').get().n,2)
  assert.equal(x.db.prepare('SELECT count(*) n FROM wo_evidence').get().n,0)
 })
-test('H08 actual old 0.3b SQLite database migrates through 6/7 to 8 without rewriting issue and original image',async t=>{
+test('H08 actual old 0.3b SQLite database migrates through 6/7/8 to 9 without rewriting issue and original image',async t=>{
  const dir=mkdtempSync(join(tmpdir(),'yk-v04-migrate-')),path=join(dir,'synthetic.sqlite');t.after(()=>rmSync(dir,{recursive:true,force:true}))
  const repo=fileURLToPath(new URL('../..',import.meta.url))
  let prior
@@ -191,12 +191,12 @@ test('H08 actual old 0.3b SQLite database migrates through 6/7 to 8 without rewr
  const archive=execFileSync('git',['archive',prior,'backend'],{cwd:repo,maxBuffer:16*1024*1024})
  execFileSync('tar',['-xf','-','-C',dir],{input:archive})
  const {createApp:createV03}=await import(pathToFileURL(join(dir,'backend','server.mjs')).href)
- const old=await launch(t,{factory:createV03,dbPath:path}),s0=await setup(old),src=await s0.newIssue()
+ const old=await launch(t,{factory:createV03,dbPath:path}),s0=await setup(old,{legacy:true}),src=await s0.newIssue()
  const oldVersions=old.db.prepare('SELECT * FROM schema_migrations ORDER BY version').all(),oldIssue=old.db.prepare('SELECT * FROM issues WHERE id=?').get(src.issue.id)
  assert.equal(oldVersions.at(-1).version,5);await old.close()
  const x=await launch(t,{dbPath:path})
  assert.deepEqual(x.db.prepare('SELECT * FROM schema_migrations WHERE version<6 ORDER BY version').all(),oldVersions)
- assert.equal(x.db.prepare('SELECT max(version) n FROM schema_migrations').get().n,8)
+ assert.equal(x.db.prepare('SELECT max(version) n FROM schema_migrations').get().n,9)
  assert.deepEqual(x.db.prepare('SELECT * FROM issues WHERE id=?').get(src.issue.id),oldIssue)
  const body=await x.http('/api/attachments/'+src.attachment.id+'/original',x.owner,s0.y,'owner',undefined,true);assert.equal(body.s,200);assert.equal(sha(body.b),sha(png))
  const w=ok(await x.post('/api/issues/'+src.issue.id+'/to-work-order',x.manager,s0.y,'manager',{responsibleId:'demo-manager',scope:S1}),201).receipt.order

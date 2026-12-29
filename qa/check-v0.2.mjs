@@ -24,7 +24,7 @@ const login=async id=>ok(await req('/api/demo/session',{method:'POST',body:{iden
 const post=(path,c,body={})=>req(path,{...c,method:'POST',body:{clientRequestId:randomUUID(),...body}})
 const get=(path,c)=>req(path,c)
 const current=async c=>ok(await get('/api/onboarding',c)).onboarding
-const transition=(kind,id,op,c,body={})=>post('/api/'+kind+'/'+id+'/'+op,c,body)
+const transition=(kind,id,op,c,body={})=>post('/api/'+kind+'/'+id+'/'+op,c,kind==='handover'?{expectedContentRevision:1,...body}:body)
 const years={effectiveFrom:'2020-01-01',effectiveTo:'2099-01-01'}
 const scan=(code,c)=>get('/api/scan/'+code,c)
 let owner,other,manager,dual,visitor,yard1,yard2,ma,mb,oa,ob,z1,z2,p1,p2,q1,h1,h2,m,code1,pointCode,sensitiveCode,oldPub,newPub,settingsKey
@@ -76,14 +76,14 @@ try {
   assert.deepEqual(ok(await get('/api/zones',mb)).points.map(x=>x.id),[q1.id])
  })
  await run('S3-02a','现状损坏和未检查必须有事实原因；跨院点位拒绝并不生成新版本',async()=>{
-  deny(await post('/api/handover',ma,{items:[{pointId:p1.id,kind:'existing-damage',note:''}]}),400)
-  deny(await post('/api/handover',ma,{items:[{pointId:q1.id,kind:'normal',note:''}]}),404)
+  deny(await post('/api/handover',ma,{custodyDeclaration:'none',custodyReason:'',custody:[],items:[{pointId:p1.id,kind:'existing-damage',note:''}]}),400)
+  deny(await post('/api/handover',ma,{custodyDeclaration:'none',custodyReason:'',custody:[],items:[{pointId:q1.id,kind:'normal',note:''}]}),404)
   assert.equal(ok(await get('/api/handover',ma)).versions.length,0)
  })
  await run('S3-02b','现状部分草稿可以保存，但遗漏点位不能提交；后续版本替代草稿',async()=>{
-  const old=ok(await post('/api/handover',ma,{items:[{pointId:p1.id,kind:'normal',note:''}]})).version
+  const old=ok(await post('/api/handover',ma,{custodyDeclaration:'none',custodyReason:'',custody:[],items:[{pointId:p1.id,kind:'normal',note:''}]})).version
   deny(await transition('handover',old.id,'submit',ma),409)
-  h1=ok(await post('/api/handover',ma,{items:hitems()})).version
+  h1=ok(await post('/api/handover',ma,{custodyDeclaration:'none',custodyReason:'',custody:[],items:hitems()})).version
   assert.equal(h1.revision,old.revision+1)
   const list=ok(await get('/api/handover',ma)).versions;assert.equal(list.find(x=>x.id===old.id).state,'superseded')
   deny(await transition('handover',old.id,'submit',ma),409)
@@ -93,14 +93,14 @@ try {
   h1=ok(await transition('handover',h1.id,'submit',ma)).version
   deny(await transition('handover',h1.id,'confirm',ma))
   deny(await transition('handover',h1.id,'confirm',ob))
-  deny(await post('/api/handover',ma,{items:hitems()}),409)
+  deny(await post('/api/handover',ma,{custodyDeclaration:'none',custodyReason:'',custody:[],items:hitems()}),409)
   deny(await transition('handover',h1.id,'return',oa),400)
   const result=ok(await transition('handover',h1.id,'return',oa,{reason:'QA 请核实旧损'}))
   assert.equal(result.version.state,'returned');assert.equal(result.version.reason,'QA 请核实旧损')
   assert.equal(result.onboarding.authorizationEffective,false)
  })
  await run('S3-02d','新版交接两个事实、两客户端并发确认仅一次，不自动产生服务或请求',async()=>{
-  h2=ok(await post('/api/handover',ma,{items:hitems()})).version
+  h2=ok(await post('/api/handover',ma,{custodyDeclaration:'none',custodyReason:'',custody:[],items:hitems()})).version
   h2=ok(await transition('handover',h2.id,'submit',ma)).version
   const results=await Promise.all([transition('handover',h2.id,'confirm',oa),transition('handover',h2.id,'confirm',oa)])
   assert.equal(results.filter(x=>x.status===201).length,1);assert.equal(results.filter(x=>x.status===409).length,1)
@@ -150,7 +150,7 @@ try {
   assert.equal(serviceScope(db,yard1,q1.id,'garden').allowed,false)
   deny(await post('/api/points',ma,{zoneId:z1.id,name:'新点位',type:'garden',shortNo:'P3'}),409)
   deny(await post('/api/mandates',ma,{...years,items:mitems()}),409)
-  deny(await post('/api/handover',ma,{items:hitems()}),409)
+  deny(await post('/api/handover',ma,{custodyDeclaration:'none',custodyReason:'',custody:[],items:hitems()}),409)
   assert.equal(ok(await get('/api/handover',oa)).versions[0].state,'confirmed')
  })
  await run('S3-05a','已启用同码三身份：业主、管家内部点位，匿名/外院默认不公开',async()=>{
