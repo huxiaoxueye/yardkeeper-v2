@@ -1,3 +1,4 @@
+import {handoffs} from './task-handoff.mjs'
 import {review,weekday,matchesDay} from './weekday.mjs'
 import {cadenceOf} from './frequency.mjs'
 import {createHash,randomUUID,randomBytes} from 'node:crypto'
@@ -98,7 +99,7 @@ function existingConflict(db,yard,p,service,slot,periodKey,exclude=null){
  return db.prepare('SELECT * FROM task_occurrences WHERE yard_id=? AND point_id=? AND service_code=? AND (? IS NULL OR id<>?) AND (origin_slot=? OR current_slot=? OR origin_period=? OR current_period=?) ORDER BY id').all(yard,p,service,exclude,exclude,slot,slot,periodKey,periodKey)
 }
 const routes=new Set(['/api/configs','/api/config-templates','/api/labels','/api/plans','/api/plans/preview','/api/tasks'])
-const actionPattern=/^\/api\/(labels|plans|tasks)\/([A-Za-z0-9_-]{1,100})\/(verify|mismatch|disable|reissue|publish|pause|resume|reschedule|pause-preview|resume-preview)$/
+const actionPattern=/^\/api\/(labels|plans|tasks)\/([A-Za-z0-9_-]{1,100})\/(verify|mismatch|disable|reissue|publish|pause|resume|reschedule|handoff|pause-preview|resume-preview)$/
 export async function dispatchPlanning(db,demo,req,res,{context,json,send,fail}){
  const path=new URL(req.url,'http://localhost').pathname,method=req.method,action=path.match(actionPattern)
  if(!routes.has(path)&&!action)return false
@@ -160,6 +161,7 @@ export async function dispatchPlanning(db,demo,req,res,{context,json,send,fail})
   return {plan,rows,affected,previewToken:hash({id,op,state,affected}),counts:{affected:affected.length,retained}}
  }
  const getTask=(yard,id)=>{const r=db.prepare('SELECT * FROM task_occurrences WHERE yard_id=? AND id=?').get(yard,id);if(!r)notFound();return r}
+ const transfers=c=>handoffs(db,c,{validConfig,validPeople,taskRow,event,getTask,conflict,deny})
  if(method==='GET'){
   const c=context(db,req),yard=c.yard.id
   let r
@@ -181,7 +183,8 @@ export async function dispatchPlanning(db,demo,req,res,{context,json,send,fail})
    for(const x of unseen)records.push(labelRow(db,{id:x.code,yard_id:yard,point_id:x.point_id,code:x.code,state:x.active?'pending-check':'disabled'}))
    r={labels:records,wechatCodeConfigured:false,physicalVerification:false,printConfigured:false}
   }else{
-   const occurrences=db.prepare('SELECT * FROM task_occurrences WHERE yard_id=? ORDER BY current_slot,id').all(yard).map(taskRow)
+   const project=c.role==='manager'&&path==='/api/plans'?transfers(c).view:taskRow
+   const occurrences=db.prepare('SELECT * FROM task_occurrences WHERE yard_id=? ORDER BY current_slot,id').all(yard).map(project)
    r=path==='/api/tasks'?{occurrences}:{plans:db.prepare("SELECT p.* FROM plan_previews p WHERE yard_id=? AND state<>'draft' AND EXISTS(SELECT 1 FROM task_occurrences t WHERE t.yard_id=p.yard_id AND t.plan_id=p.id) ORDER BY created_at,id").all(yard).map(planRow),occurrences}
   }
   send(res,200,{...r,yardId:yard});return true
@@ -192,9 +195,15 @@ export async function dispatchPlanning(db,demo,req,res,{context,json,send,fail})
   c=context(db,req);manager(c);const yard=c.yard.id
   const clientId=str(body?.clientRequestId,'提交编号',100),d=hash(canonical(body))
   const old=db.prepare('SELECT * FROM v03a_receipts WHERE yard_id=? AND actor_id=? AND role=? AND operation=? AND client_id=?').get(yard,c.i.id,c.role,path,clientId)
+  const transfer=action?.[1]==='tasks'&&action[3]==='handoff'
+  if(old&&transfer&&old.body_digest===d)transfers(c).change(action[2],body,null,JSON.parse(old.response_json))
   if(old){if(old.body_digest!==d)fail(409,'IDEMPOTENCY_CONFLICT','提交编号已用于不同内容。');return {...JSON.parse(old.response_json),replayed:true}}
   let out
-  if(path==='/api/configs'){
+  if(transfer){
+   obj(body,['clientRequestId','action','expectedVersion','reason'])
+   if(!['offer','accept','reject','cancel'].includes(body.action)||!Number.isSafeInteger(body.expectedVersion))bad('请指定交接动作及任务版本。')
+   out=transfers(c).change(action[2],body,str(body.reason,'交接说明',500))
+  }else if(path==='/api/configs'){
    obj(body,['pointId','serviceCode','frequency','photoRule','problemOptions','readingRule','assigneeId','backupId','enabled','templateId','clientRequestId'])
    const p=str(body.pointId,'点位',100),s=str(body.serviceCode,'服务',80),r=eligible(yard,p,s)
    if(body.frequency!=null&&cadenceOf(body.frequency)!==r.cadence)conflict('配置频次不得改变已确认委托频次。')

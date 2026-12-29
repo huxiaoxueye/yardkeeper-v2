@@ -319,3 +319,7 @@ GET /api/inspection-progress 复用登录身份、院落及角色头。只接受
 ## v0.6.6 指定星期
 
 [新草稿选择、同版摘要与既有签认边界](../docs/releases/v0.6.6.md)。仅明确选择且双方确认的新版本可在原授权有效时按指定星期排期。
+
+## v0.6.7 单项任务交接
+
+GET /api/plans 对原负责人及其指定替补的发生项提供 handoff，含 from、to、state、last、actions 和可能的 blocked。仅提交 actions 内动作。POST /api/tasks/:id/handoff 接收 action（offer、accept、reject、cancel）、expectedVersion（任务整数版本）、reason 和 clientRequestId。接收人固定取原计划，无客户端指定人员字段。每步事务递增任务版本，返回 occurrence 和 action。旧版本及过期回执冲突时重新读取当前院计划。仅 accept 改变该条执行责任。详细约束见[单项任务交接](../docs/releases/v0.6.7.md)。

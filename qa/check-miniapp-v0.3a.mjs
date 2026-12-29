@@ -240,6 +240,29 @@ try{
    assert.equal(p.data.plans.length,0);assert.equal(p.data.occurrences.length,0)
    const n=posts.length;await call(p,'publish');assert.equal(posts.length,n)
  })
+ await run('TH-UI','计划页原责任人和替补各自明确确认，仅一项改变',async()=>{
+  await pick('demo-manager')
+  db.prepare("INSERT INTO memberships(identity_id,yard_id,role) VALUES('demo-dual',?,'manager')").run(yardId)
+  const request=(path,body)=>direct(path,app.session.snapshot(),'manager',yardId,body)
+  const preview=(await request('/api/plans/preview',{configId:config.id,dates:[day(85)],time:'09:00',backupId:'demo-dual'})).preview
+  const {id}=(await request('/api/plans/'+preview.id+'/publish',{})).occurrences[0]
+  for(const action of ['offer','accept']){
+   if(action==='accept')await pick('demo-dual')
+   const p=await page('plans'),row=()=>p.data.occurrences.find(x=>x.id===id)
+   assert.equal(row().assigneeId,'demo-manager');assert.ok(row().handoff.actions.includes(action))
+   const n=posts.length
+   await call(p,'transfer',data({id,action}));await edit(p,'reason','QA 单项交接')
+   await call(p,'submitChange');assert.equal(posts.length,n)
+   dropPath='/api/tasks/'+id+'/handoff'
+   await call(p,'confirmChange',data({},['yes']));await call(p,'submitChange')
+   assert.equal(p.data.pending,true)
+   await call(p,'retry')
+   assert.deepEqual(posts[n],posts[n+1]);assert.equal(posts.length,n+2)
+   assert.equal(row().handoff.state,action==='offer'?'pending':'accept')
+   assert.equal(row().assigneeId,action==='offer'?'demo-manager':'demo-dual')
+   p.onHide();assert.equal(p.data.occurrences.length,0)
+  }
+ })
 }catch(e){failed++;rows.push({id:'SETUP',detail:'测试前提异常',state:'FAIL',error:e.message})}
 finally{if(releaseHold)releaseHold();await idle();await srv.close()}
 for(const r of rows)console.log(JSON.stringify(r))

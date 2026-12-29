@@ -29,12 +29,20 @@
   </view>
   <view class="card"><view class="title">实际安排任务</view><view wx:if="{{!occurrences.length}}" class="sub">暂无任务安排，不表示已完成巡查。</view>
    <view wx:for="{{occurrences}}" wx:key="id" class="item"><view>{{item.title}} · {{item.dateText}} {{item.timeText}}</view><view class="sub">{{item.statusText}} · {{item.assigneeName}}</view><button class="simple" data-id="{{item.id}}" bindtap="openPoint">明确手选点位并核对实际观察</button>
+    <block wx:if="{{item.transferText}}">
+     <view class="sub">{{item.transferText}}</view>
+     <view wx:if="{{item.handoff.last}}" class="sub">{{item.handoff.last.at}} · {{item.handoff.last.reason}}</view>
+     <view wx:if="{{item.handoff.blocked}}" class="warning">{{item.handoff.blocked}}</view>
+     <view class="sub">仅转交这一条。接收前替补不可代办。记录任务请选择对应服务，临时报事不代替任务。</view>
+     <button wx:for="{{item.transferActions}}" wx:for-item="choice" wx:key="action" data-id="{{item.id}}" data-action="{{choice.action}}" bindtap="transfer" disabled="{{pending||busy}}">{{choice.label}}</button>
+    </block>
     <button wx:if="{{item.canReschedule}}" class="secondary" data-id="{{item.id}}" bindtap="changeTask" disabled="{{pending||busy}}">单次改期</button>
    </view>
   </view>
   <view wx:if="{{editing}}" class="card warning">
-    <view class="title">核对{{editing.action==='reschedule'?'单次改期':editing.action==='pause'?'暂停':'恢复'}} · {{editing.title}}</view>
-    <view class="sub">服务器预览的相关安排 {{editing.affected.length}} 项。{{editing.action==='reschedule'?'仅修改指定一项':'保留不变 '+editing.retained+' 项'}}。提交时按预览编号重新核对，历史、在办及其他安排不应被改写。</view>
+    <view class="title">核对{{editing.transferLabel?editing.transferLabel:editing.action==='reschedule'?'单次改期':editing.action==='pause'?'暂停':'恢复'}} · {{editing.title}}</view>
+    <view wx:if="{{editing.transferLabel}}" class="sub">仅改变本条交接状态。改期、暂停或记录后请重新核对。接收后本条由替补负责。</view>
+    <view wx:else class="sub">服务器预览的相关安排 {{editing.affected.length}} 项。{{editing.action==='reschedule'?'仅修改指定一项':'保留不变 '+editing.retained+' 项'}}。提交时按预览编号重新核对，历史、在办及其他安排不应被改写。</view>
     <view wx:for="{{editing.affected}}" wx:key="id" class="item">{{item.dateText}} {{item.timeText}} · {{item.statusText}}</view>
     <block wx:if="{{editing.action==='reschedule'}}">
      <picker mode="date" value="{{editDate}}" bindchange="changeDate" disabled="{{pending||busy}}"><view class="card">新日期：{{editDate}}</view></picker>

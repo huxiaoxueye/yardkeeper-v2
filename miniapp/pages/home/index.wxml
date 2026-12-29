@@ -31,7 +31,7 @@
       <button class="secondary" bindtap="contact">{{role==='owner'?'联系管家':'联系业主'}}</button>
     </view>
     <view class="actions"><button class="secondary" bindtap="onboarding">接手与委托</button><button class="simple" bindtap="publicIntro">访客介绍</button></view>
-    <view wx:if="{{role==='manager'}}" class="card"><view class="title">本院服务与计划</view><view class="sub">配置任务、核对入口标签、制定未来计划；不会自动签到或完成。</view><button class="simple" data-page="service-config" bindtap="planning">服务配置</button><button class="simple" data-page="labels" bindtap="planning">标签管理</button><button class="secondary" data-page="plans" bindtap="planning">制定计划</button></view>
+    <view wx:if="{{role==='manager'}}" class="card"><view class="title">本院服务与计划</view><view class="sub">配置任务、核对入口标签、制定未来计划；不会自动签到或完成。</view><button class="simple" data-page="service-config" bindtap="planning">服务配置</button><button class="simple" data-page="labels" bindtap="planning">标签管理</button><button class="secondary" data-page="plans" bindtap="planning">制定计划与单项交接</button></view>
     <button class="simple" bindtap="requests">服务请求 · {{requestCount}} 条待回复</button><button class="secondary" bindtap="reports">服务月报 · 按月查阅</button><button class="secondary" bindtap="workorders">本院工单 · 报价、验收及费用核对</button>
     <view wx:if="{{needsAssignmentCount}}" class="card warning"><view class="title">{{needsAssignmentCount}} 项责任人待核对</view><view class="sub">原负责人未分配或资格变化，尚不能视为有人接单。</view><button class="simple" bindtap="requests">查看相关请求</button></view>
     <view wx:for="{{sections}}" wx:key="key" class="card {{item.key==='risk'?'risk':item.key==='pending'?'warning':''}}">

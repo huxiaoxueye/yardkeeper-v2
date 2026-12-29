@@ -15,7 +15,8 @@ const RELEASE_TREES=Object.freeze({
  'v0.5.3':'e45745c6c8c2dfad161f188ffc9524d3e1f33936',
  'v0.5.4':'3b1488fafbc9921893130b9ae6f25ae38be7714d',
  'v0.6.2':'9b659c7610534c7952874c530ebfa7372e1b7913',
- 'v0.6.5':'87482f45d898f44c3b0c023cbaccb42951a7df5b'
+ 'v0.6.5':'87482f45d898f44c3b0c023cbaccb42951a7df5b',
+ 'v0.6.6':'f05b449ad855e27f01dff07615b671aa7c4064df'
 })
 const git=(repo,args,buffer=false)=>execFileSync('git',['--no-replace-objects',...args],{
  cwd:repo,encoding:buffer?undefined:'utf8',maxBuffer:32*1024*1024,

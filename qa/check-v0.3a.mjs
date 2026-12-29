@@ -225,6 +225,126 @@ try{
   assert.ok(db.prepare("SELECT count(*) AS n FROM planning_events WHERE yard_id=? AND kind IN('plan:publish','task:reschedule','task:pause','task:resume','label:mismatch','label:reissue')").get(a.id).n>=6)
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[])
  })
+ await run('TH-01','指定替补同版接收，拒绝、撤回、重复、撤权、跨院、改期和暂停隔离',async()=>{
+  const y=await createYard('QA 单项交接',owner),p=await point(y,'QA 交接点','garden','TH1')
+  await activate(y,[p])
+  db.prepare("INSERT INTO memberships(identity_id,yard_id,role) VALUES(?,?,'manager')").run(dual.identity.id,y.id)
+  const sub=ctx(dual,y.id,'manager'),cfg=ok(await config(y.manager,p,{backupId:dual.identity.id})).config
+  const plan=ok(await preview(y.manager,cfg.id)).preview
+  const [t,sibling,third]=ok(await op(y,plan,'publish')).occurrences
+  const snap=()=>['service_configs','plan_previews','mandate_versions','mandate_items','memberships','attachments','inspection_links'].map(table=>db.prepare('SELECT * FROM '+table+' WHERE yard_id=?').all(y.id))
+  const before=snap()
+  const change=(c,action,expectedVersion,clientRequestId=randomUUID(),id=t.id)=>post('/api/tasks/'+id+'/handoff',c,{action,expectedVersion,clientRequestId,reason:'QA '+action})
+  const row=async id=>(await list(y)).find(x=>x.id===id)
+  deny(await change(y.owner,'offer',1),403);deny(await change(b.manager,'offer',1),404)
+  deny(await change(sub,'accept',1),409);deny(await change(sub,'offer',1),409)
+  const key=randomUUID()
+  assert.equal(ok(await change(y.manager,'offer',1,key)).occurrence.assigneeId,manager.identity.id)
+  assert.equal(ok(await change(y.manager,'offer',1,key)).replayed,true)
+  deny(await change(y.manager,'accept',2),409);deny(await change(sub,'accept',1),409)
+  ok(await change(sub,'reject',2));deny(await change(y.manager,'offer',1,key),409)
+  ok(await change(y.manager,'offer',3));ok(await change(y.manager,'cancel',4))
+  ok(await change(y.manager,'offer',5))
+  const set=active=>db.prepare("UPDATE memberships SET active=? WHERE yard_id=? AND identity_id=? AND role='manager'").run(active,y.id,dual.identity.id)
+  set(0);deny(await change(sub,'accept',6),403);deny(await change(y.manager,'cancel',6),409);set(1)
+  for(const action of ['pause','resume']){
+   const pre=await pausePreview(y,plan,action)
+   ok(await op(y,plan,action,{reason:'QA',previewToken:pre.previewToken}))
+  }
+  deny(await change(sub,'accept',6),409);deny(await change(sub,'accept',8),409)
+  ok(await change(y.manager,'offer',8))
+  ok(await post('/api/tasks/'+t.id+'/reschedule',y.manager,{date:d4,time:'09:00',reason:'QA',expectedVersion:9}))
+  deny(await change(sub,'accept',10),409)
+  ok(await change(y.manager,'offer',10))
+  const receipt=randomUUID(),accept=()=>change(sub,'accept',11,receipt)
+  const race=await Promise.all([accept(),change(sub,'accept',11)])
+  assert.deepEqual(race.map(x=>x.status).sort(),[201,409])
+  const next=await row(t.id)
+  assert.equal(next.assigneeId,dual.identity.id);assert.equal(next.backupId,null);assert.equal(next.originSlot,t.slot);assert.equal(next.version,12)
+  assert.equal((await row(sibling.id)).assigneeId,manager.identity.id)
+  assert.deepEqual(snap(),before)
+  assert.equal(ok(await preview(y.manager,cfg.id,[d1])).preview.counts.conflicts,1)
+  assert.equal(taskCount(y.id),3)
+  const log=db.prepare("SELECT * FROM planning_events WHERE yard_id=? AND object_id=? AND kind='task:handoff:accept'").all(y.id,t.id)
+  assert.equal(log.length,1);assert.equal(JSON.parse(log[0].before_json).assigneeId,manager.identity.id)
+  assert.equal(JSON.parse(log[0].after_json).assigneeId,dual.identity.id)
+  const won=race[0].status===201
+  if(won)assert.equal(ok(await accept()).replayed,true)
+  set(0);deny(await accept(),403);set(1)
+  for(const action of ['pause','resume']){
+   const pre=await pausePreview(y,plan,action)
+   ok(await op(y,plan,action,{reason:'QA',previewToken:pre.previewToken}))
+  }
+  assert.equal((await row(t.id)).assigneeId,dual.identity.id);deny(await accept(),409)
+  // Move the synthetic clock fixture to today's civil date. All business writes below use HTTP.
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
+  db.prepare('UPDATE task_occurrences SET current_slot=? WHERE id=?').run(today+'T09:00',t.id)
+  const observe=async(c,serviceCode)=>{
+   const draft=ok(await post('/api/observation-drafts',c,{pointId:p.id,source:'manual'})).draft
+   return ok(await post('/api/observations',c,{pointId:p.id,draftId:draft.id,result:'normal',serviceCode,observedAt:new Date().toISOString(),attachmentIds:[]})).observation
+  }
+  assert.equal((await observe(y.manager,'weekly-inspection')).taskId,null)
+  assert.equal((await observe(sub)).taskId,null)
+  const obs=await observe(sub,'weekly-inspection');assert.equal(obs.taskId,t.id)
+  assert.equal((await row(t.id)).state,'review-pending')
+  deny(await change(sub,'offer',(await row(t.id)).version),409)
+  // Before acceptance only the original assignee can report the specific task.
+  db.prepare('UPDATE task_occurrences SET current_slot=? WHERE id=?').run(today+'T11:00',sibling.id)
+  const waiting=await row(sibling.id)
+  ok(await change(y.manager,'offer',waiting.version,randomUUID(),sibling.id))
+  assert.equal((await observe(sub,'weekly-inspection')).taskId,null)
+  const original=await observe(y.manager,'weekly-inspection')
+  assert.equal(original.taskId,sibling.id)
+  deny(await change(sub,'accept',waiting.version+1,randomUUID(),sibling.id),409)
+  assert.equal((await row(sibling.id)).assigneeId,manager.identity.id)
+  assert.equal(ok(await get('/api/observations/'+original.id,y.manager)).observation.actorId,manager.identity.id)
+  const pending=await row(third.id)
+  ok(await change(y.manager,'offer',pending.version,randomUUID(),third.id))
+  db.prepare("UPDATE memberships SET expires_at='2000-01-01' WHERE yard_id=? AND identity_id=?").run(y.id,owner.identity.id)
+  deny(await change(sub,'accept',pending.version+1,randomUUID(),third.id),409)
+ })
+ await run('ITH-1','逾期待接收申请不因计划暂停恢复复活',async()=>{
+  const y=await createYard('QA overdue pending',owner),p=await point(y,'QA point','garden','ITH1')
+  await activate(y,[p])
+  db.prepare("INSERT INTO memberships(identity_id,yard_id,role) VALUES(?,?,'manager')").run(dual.identity.id,y.id)
+  const sub=ctx(dual,y.id,'manager'),cfg=ok(await config(y.manager,p,{backupId:dual.identity.id})).config
+  const plan=ok(await preview(y.manager,cfg.id)).preview
+  const payload={clientRequestId:randomUUID()}
+  const [t,sibling]=ok(await op(y,plan,'publish',payload)).occurrences
+  const change=(c,action,version,clientRequestId=randomUUID())=>post('/api/tasks/'+t.id+'/handoff',c,{clientRequestId,action,expectedVersion:version,reason:'QA '+action})
+  const row=async()=>(ok(await get('/api/plans',sub))).occurrences.find(x=>x.id===t.id)
+  // Synthetic fixture advances only this occurrence to a past date, within existing contract window.
+  db.prepare('UPDATE task_occurrences SET current_slot=? WHERE id=?').run(day(-2)+'T09:00',t.id)
+  const key=randomUUID(),offer=()=>change(y.manager,'offer',t.version,key)
+  const offered=ok(await offer()).occurrence
+  const retained=()=>db.prepare('SELECT * FROM task_occurrences WHERE yard_id=? AND id=?').get(y.id,t.id)
+  const original=retained()
+  assert.equal(ok(await offer()).replayed,true)
+  const futurePath='/api/tasks/'+sibling.id+'/handoff'
+  const future=ok(await post(futurePath,y.manager,{action:'offer',expectedVersion:sibling.version,reason:'QA future'})).occurrence
+  assert.equal((await row()).handoff.state,'pending')
+  for(const action of ['pause','resume']){
+    const pre=await pausePreview(y,plan,action)
+    assert.equal(pre.affected.some(x=>x.id===t.id),false)
+    ok(await op(y,plan,action,{reason:'QA '+action,previewToken:pre.previewToken}))
+    assert.deepEqual(retained(),original)
+    assert.equal((await row()).handoff.state,'stale')
+    assert.deepEqual((await row()).handoff.actions,[])
+    deny(await offer(),409)
+    if(action==='pause')deny(await change(sub,'accept',offered.version),409)
+  }
+  const current=await row(),reply=await change(sub,'accept',offered.version)
+  assert.equal(current.version,offered.version)
+  assert.equal(reply.status,409,'paused and restored overdue offer must never become actionable again')
+  deny(await post(futurePath,sub,{action:'accept',expectedVersion:future.version,reason:'QA stale'}),409)
+  deny(await change(sub,'reject',offered.version),409)
+  deny(await change(y.manager,'cancel',offered.version),409)
+  assert.deepEqual(retained(),original)
+  const fresh=ok(await change(y.manager,'offer',offered.version)).occurrence
+  assert.equal((await row()).handoff.state,'pending')
+  deny(await change(sub,'accept',offered.version),409)
+  assert.equal(ok(await change(sub,'accept',fresh.version)).occurrence.assigneeId,dual.identity.id)
+ })
 }catch(e){failed++;rows.push({id:'SETUP',detail:'测试前提异常',state:'FAIL',error:e.message})}
 finally{await app.close()}
 for(const row of rows)console.log(JSON.stringify(row))

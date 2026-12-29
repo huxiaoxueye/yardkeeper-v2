@@ -1,3 +1,4 @@
+import {currentOffer} from './task-handoff.mjs'
 import {sendPreview} from './private-preview.mjs'
 import {progress} from './inspection-progress.mjs'
 import {issueStatus,resolutionRow,sourceLocked} from './issue-resolution.mjs'
@@ -411,7 +412,13 @@ export async function dispatchObservation(db,demo,req,res,{context,json,send,fai
       const reading=body.reading??null,unit=str(body.readingUnit,'读数单位',30,true)
       if(reading!=null&&(typeof reading!=='number'||!Number.isFinite(reading)||Math.abs(reading)>1e12))bad('真实读数格式不正确。')
       const ids=attachments(body),store=attachmentStore(db,{jpeg});verifyAttachments(store,c,d,ids)
-      const cs=candidatesFor(db,c,p,service,business),unique=cs.length===1&&observed&&business===day(at)&&cs[0].current_slot.slice(0,10)===business?cs[0]:null
+      // A temporary report cannot resolve a task under transfer or already handed over.
+      const candidates=candidatesFor(db,c,p,service,business)
+      const cs=service?candidates:candidates.filter(t=>{
+       const transfer=db.prepare("SELECT kind,after_json FROM planning_events WHERE yard_id=? AND object_id=? AND kind IN ('task:handoff:offer','task:handoff:accept') ORDER BY rowid DESC LIMIT 1").get(yard,t.id)
+       return !transfer||transfer.kind!=='task:handoff:accept'&&!currentOffer(db,t,JSON.parse(transfer.after_json))
+      })
+      const unique=candidates.length===1&&cs.length===1&&observed&&business===day(at)&&cs[0].current_slot.slice(0,10)===business?cs[0]:null
       const explicit=service?configsFor(db,yard,p).find(x=>x.serviceCode===service):null
       if(service&&!explicit&&!unique)conflict('所选服务未有效配置，请明确改为临时报事。')
       const cfg=unique?eligibleConfig(db,yard,p,unique.config_id):explicit

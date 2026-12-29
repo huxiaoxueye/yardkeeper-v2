@@ -1,6 +1,13 @@
 const api=require('../../utils/api')
 const {rows,text,id,dateVal,timeVal,todayChina,chinaMinute,pageBase,taskStatus,requireYard,receiptYard}=require('../../utils/v03-planning-page')
 const initial={configs:[],plans:[],occurrences:[],configId:'',configTitle:'',chosenDate:'',dates:[],time:'',preview:null,previewConfirmed:false,editing:null,reason:'',editDate:'',editTime:'',changeConfirmed:false}
+const transferLabels={offer:'发起转交',accept:'接收此项',reject:'拒绝接收',cancel:'撤回转交'}
+function transferView(row,name){
+ const h=row.handoff
+ if(!h)return {}
+ const status=({none:'尚未转交',pending:'等待接收，原负责人仍负责',stale:'原申请已失效',accept:'已接收，仅此条责任变更',cancel:'已撤回',reject:'已拒绝'})[h.state]||'待核对'
+ return {transferText:name(h.from)+' → '+name(h.to)+' · '+status,transferActions:rows(h.actions).map(action=>({action,label:transferLabels[action]}))}
+}
 function stateOf(o){return o.status||o.state}
 function stateText(o){return taskStatus(stateOf(o))}
 function displayDate(o){return o.date||o.businessDate||(typeof o.slot==='string'?o.slot.split('T')[0]:'')}
@@ -25,7 +32,7 @@ Page({
   const managers=rows(m.managers),managerName=id=>(managers.find(x=>x.id===id)||{}).name||'未明确负责人'
   const cs=c.configs.map(x=>({...x,title:pointName(x.pointId)+' · '+x.serviceCode+' · '+(rows(c.eligibleServices).find(i=>i.pointId===x.pointId&&i.serviceCode===x.serviceCode)?.frequency||x.frequency),assigneeName:managerName(x.assigneeId)})),findConfig=id=>cs.find(x=>x.id===id)||{}
   const plans=p.plans.map(x=>({...x,title:findConfig(x.configId).title||'历史服务配置',stateText:stateText(x)}))
-  const occurrences=p.occurrences.map(x=>({...showOccurrence(x),title:findConfig(x.configId||plans.find(p=>p.id===x.planId)?.configId).title||pointName(x.pointId),assigneeName:managerName(x.assigneeId)}))
+  const occurrences=p.occurrences.map(x=>({...showOccurrence(x),...transferView(x,managerName),title:findConfig(x.configId||plans.find(p=>p.id===x.planId)?.configId).title||pointName(x.pointId),assigneeName:managerName(x.assigneeId)}))
   return {configs:cs.filter(x=>x.enabled===true),plans,occurrences}
  }}),
  openPoint(e){const row=this.data.occurrences.find(o=>o.id===e.currentTarget.dataset.id);if(this.current()&&row&&row.yardId===this.s.context.yardId)api.navigate('/pages/inspection/index?yardId='+encodeURIComponent(row.yardId)+'&pointId='+encodeURIComponent(row.pointId)+'&source=manual')},
@@ -78,6 +85,13 @@ Page({
    this.setData({busy:false,editing:{action,id,title:p.title,affected:r.affected.map(showOccurrence),retained:r.counts.retained,previewToken:r.previewToken},changeConfirmed:false,reason:'',editDate:'',editTime:''})
   }catch(err){if(this._seq===seq&&!err.stale)this.setData({busy:false,error:api.issueText(err)})}
  },
+ transfer(e){
+  if(!this.editable())return
+  const {id,action}=e.currentTarget.dataset,p=this.data.occurrences.find(x=>x.id===id)
+  if(!p||!rows(p.transferActions).some(a=>a.action===action))return
+  this.clearPreview()
+  this.setData({editing:{action,id,transferLabel:transferLabels[action],title:p.title+' · '+p.transferText,version:p.version,affected:[p]},reason:'',changeConfirmed:false})
+ },
  changeTask(e){
   if(!this.editable())return
   const p=this.data.occurrences.find(x=>x.id===e.currentTarget.dataset.id)
@@ -92,6 +106,10 @@ Page({
  submitChange(){
   const d=this.data,e=d.editing,reason=text(d.reason)
   if(!this.editable()||!e||!d.changeConfirmed||!reason)return
+  if(e.transferLabel){
+   const p=e.affected[0],assignee=e.action==='accept'?p.handoff.to:p.handoff.from
+   return this.mutate('/api/tasks/'+encodeURIComponent(e.id)+'/handoff',{action:e.action,expectedVersion:e.version,reason},r=>r.action===e.action&&r.occurrence&&r.occurrence.id===e.id&&r.occurrence.version===e.version+1&&r.occurrence.assigneeId===assignee)
+  }
   if(e.action==='reschedule'){
    if(!dateVal(d.editDate)||!timeVal(d.editTime)||d.editDate+'T'+d.editTime<=chinaMinute()){this.fail('请选择今天或未来的业务日和明确时间。');return}
    const payload={date:d.editDate,time:d.editTime,expectedVersion:e.version,reason}
