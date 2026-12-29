@@ -169,6 +169,28 @@ try{
    await call(o,'reason',data({id},'请核实星期'));await transition(o,id,'return')
    assert.equal(o.data.versions[0].state,'returned')
  })
+ await run('WD-UI','指定星期双方独立勾选同一新版本',async()=>{
+   await pick('demo-manager',yardId,'manager')
+   const p=await page('mandates')
+   await call(p,'chooseDate',data({field:'effectiveFrom'},'2020-01-01'));await call(p,'chooseDate',data({field:'effectiveTo'},'2099-01-01'))
+   for(const [point,frequency] of [[pointA,'每周三'],[pointB,'共2次']]){
+     await call(p,'choosePoint',data({},String(p.data.points.findIndex(x=>x.id===point.id))))
+     await edit(p,'serviceCode','clean');await edit(p,'scopeDescription','QA 合成清洁');await call(p,'choosePrice',data({id:'included'}))
+     await edit(p,'frequency',frequency);await edit(p,'feeYuan','0');await call(p,'chooseAccept',data({id:'owner'}));await call(p,'add')
+   }
+   await call(p,'createWeekday')
+   const {id,weekdayDigest}=p.data.versions[0]
+   assert.match(weekdayDigest,/^[a-f0-9]{64}$/)
+   for(const [view,action] of [[p,'submit'],[null,'confirm']]){
+     if(!view)await pick('demo-owner',yardId,'owner')
+     const v=view||await page('mandates'),n=posts.length
+     assert.equal(v.data.versions[0].weekdayDigest,weekdayDigest)
+     assert.equal(v.data.versions[0].weekdayAck,false)
+     await transition(v,id,action);assert.equal(posts.length,n)
+     await call(v,'weekdayChange',data({id},['weekday']));await transition(v,id,action)
+     assert.equal(v.data.versions[0].state,view?'submitted':'confirmed')
+   }
+ })
  await run('S3-UI06','管家从委托页逐点登记套餐/不委托，金额元转分；提交后需业主确认',async()=>{
    await pick('demo-manager',yardId,'manager')
    const p=await page('mandates')

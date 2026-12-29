@@ -315,3 +315,7 @@ GET /api/inspection-progress 复用登录身份、院落及角色头。只接受
 - 原件元数据 previewStatus 仍表示没有持久预览。schema 11 和 preview_key 约束保持。备份只需原库，恢复后按相同环境重新生成。
 
 本地启用与限制见 [v0.6.5](../docs/releases/v0.6.5.md)。
+
+## v0.6.6 指定星期
+
+[新草稿选择、同版摘要与既有签认边界](../docs/releases/v0.6.6.md)。仅明确选择且双方确认的新版本可在原授权有效时按指定星期排期。

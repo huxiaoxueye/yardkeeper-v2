@@ -22,3 +22,20 @@ test('excluded, separately quoted and incompatible work scopes cannot confer con
  }
  assert.equal(review('每周一次',{serviceCode:'清洁'}).cadence,'weekly')
 })
+
+import {matchesDay,review as qualified,weekdayDigest} from '../weekday.mjs'
+test('weekday policy is independent, exact and Shanghai calendar based',()=>{
+ for(const frequency of ['每周三上午','每周一、三','每周天','按需','每周三','每周一次','共3次']){
+  const item={frequency,pricingKind:'included',scopeDescription:'清洁',serviceCode:'clean'}
+  assert.deepEqual(qualified(item,false),review(frequency))
+  if(frequency!=='每周三')assert.deepEqual(qualified(item,true),review(frequency))
+  for(const pricingKind of ['excluded','quoted'])assert.equal(qualified({...item,pricingKind},true).planningEligible,false)
+ }
+ assert.ok(matchesDay('2024-02-29',4)&&matchesDay('2024-03-01',5)&&matchesDay('2024-03-03',7))
+})
+test('weekday digest binds parties, yard, version, term and items',()=>{
+ const v={yardId:'a',authorId:'m',id:'v',revision:1,effectiveFrom:'2024-02-01',effectiveTo:'2024-03-31',items:[{frequency:'每周日'}]}
+ const key=weekdayDigest(v,'o')
+ for(const field of Object.keys(v))assert.notEqual(weekdayDigest({...v,[field]:null},'o'),key)
+ assert.notEqual(weekdayDigest(v,'other'),key)
+})

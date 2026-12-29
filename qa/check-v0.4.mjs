@@ -52,7 +52,7 @@ async function setup(frequency='共2次',feeLimitMinor=40000,review){
  const point=ok(await post('/api/points',mc,{zoneId:z.id,name:'QA 点位',type:'garden',shortNo:'QA-1'})).point
  const h=ok(await post('/api/handover',mc,{custodyDeclaration:'none',custodyReason:'',custody:[],items:[{pointId:point.id,kind:'normal',note:''}]})).version
  ok(await transition('handover',h.id,'submit',mc));ok(await transition('handover',h.id,'confirm',oc))
- const draft=async()=>ok(await post('/api/mandates',mc,{effectiveFrom:day(-1),effectiveTo:day(180),items:[{pointId:point.id,serviceCode:'clean',scopeDescription:scope[0].description,pricingKind:'included',frequency,feeLimitMinor,acceptanceMode:'owner'}]})).version
+ const draft=async(options={})=>ok(await post('/api/mandates',mc,{...options,effectiveFrom:day(-1),effectiveTo:day(180),items:[{pointId:point.id,serviceCode:'clean',scopeDescription:scope[0].description,pricingKind:'included',frequency,feeLimitMinor,acceptanceMode:'owner'}]})).version
  if(review)return review({mc,oc,point,draft})
  const m=await draft()
  ok(await transition('mandates',m.id,'submit',mc));ok(await transition('mandates',m.id,'confirm',oc));ok(await post('/api/onboarding/activate',mc))
@@ -76,6 +76,57 @@ const quote=async(sc=scope,l=lines,expiresAt=new Date(Date.now()+86400000).toISO
  ok(await act(qpath(q,'submit'),{revision:q.revision},mc,id));return q
 }
 try{
+ for(const [n,label] of [...'日一二三四五六'].entries()){
+  const frequency='每周'+label
+  await run('WD-'+n,frequency+' 同版签认、并发发布、暂停恢复、严格改期',()=>setup(frequency,40000,async({mc,oc,point,draft})=>{
+   const legacy=await draft()
+   deny(await transition('mandates',legacy.id,'submit',mc,{weekdayDigest:'x',archiveUnrecognized:true}),409)
+   const options={weekdayPolicy:'shanghai-weekday-v1'}
+   await draft(options)
+   const read=()=>get('/api/mandates',mc).then(x=>ok(x).frequencyReviews[0])
+   const old=await read(),v=await draft(options),r=await read()
+   assert.equal(r.items[0].weekday,n||7);assert.equal(r.items[0].countLimit,null)
+   const ack={weekdayDigest:r.weekdayDigest},submit=body=>transition('mandates',v.id,'submit',mc,body)
+   deny(await submit({}),409);deny(await submit({weekdayDigest:old.weekdayDigest}),409)
+   const receipt={...ack,clientRequestId:randomUUID()}
+   ok(await submit(receipt));assert.equal(ok(await submit(receipt)).replayed,true)
+   deny(await submit({...receipt,weekdayDigest:'stale'}),409)
+   deny(await transition('mandates',v.id,'confirm',oc,{weekdayDigest:'stale'}),409)
+   deny(await transition('mandates',v.id,'confirm',oc,{archiveUnrecognized:true}),409)
+   if(!n){
+    db.prepare("INSERT INTO memberships(identity_id,yard_id,role) VALUES(?,?,'owner')").run(manager.identity.id,mc.yard)
+    deny(await transition('mandates',v.id,'confirm',ctx(manager,mc.yard,'owner'),ack),403)
+   }
+   const confirm=()=>transition('mandates',v.id,'confirm',oc,receipt)
+   ok(await confirm());assert.equal(ok(await confirm()).replayed,true)
+   assert.deepEqual(ok(await get('/api/configs',mc)).eligibleServices,[])
+   ok(await post('/api/onboarding/activate',mc))
+   assert.equal(ok(await get('/api/configs',mc)).eligibleServices[0].planningEligible,true)
+   deny(await post('/api/mandates',mc,{...options,items:v.items,effectiveFrom:v.effectiveFrom,effectiveTo:v.effectiveTo}),409)
+   const body={pointId:point.id,serviceCode:'clean',photoRule:'required-on-abnormal',problemOptions:['异常'],assigneeId:manager.identity.id,enabled:true}
+   deny(await post('/api/configs',mc,{...body,frequency:'daily'}),409)
+   const configId=ok(await post('/api/configs',mc,body)).config.id
+   let k=8
+   while(new Date(day(k)+'T00:00:00Z').getUTCDay()!==n||day(k).slice(0,7)===day(k+7).slice(0,7))k++
+   const preview=i=>post('/api/plans/preview',mc,{configId,dates:[day(i)],time:'00:01'})
+   deny(await preview(k+1),409);deny(await preview(k+182),409)
+   const path='/api/plans/'+ok(await preview(k)).preview.id+'/'
+   const results=await Promise.all([post(path+'publish',mc),post(path+'publish',mc)])
+   assert.deepEqual(results.map(x=>x.status).sort(),[201,409])
+   const task=ok(results.find(x=>x.status===201)).occurrences[0]
+   for(const op of ['pause','resume']){
+    const {previewToken}=ok(await get(path+op+'-preview',mc))
+    ok(await post(path+op,mc,{reason:'QA 核对',previewToken}))
+   }
+   const move=i=>post('/api/tasks/'+task.id+'/reschedule',mc,{reason:'QA 调整',date:day(i),time:'10:00',expectedVersion:task.version+2})
+   deny(await move(k+1),409);deny(await move(k+182),409)
+   assert.equal(ok(await move(k+7)).occurrence.originSlot,task.slot)
+   assert.deepEqual((await getD((await make((await source(mc,point)).issue,mc)).id,mc)).grants,[])
+   db.prepare("UPDATE memberships SET active=0 WHERE yard_id=? AND role='owner' AND identity_id=?").run(mc.yard,owner.identity.id)
+   deny(await confirm(),403);deny(await preview(k+14),409)
+   assert.equal(db.prepare("SELECT count(*) AS n FROM v02_events WHERE object_id=? AND reason=?").get(v.id,r.weekdayDigest).n,3)
+  }))
+ }
  for(const [i,frequency] of ['每周三','每周一次','共2次'].entries()){
   await run('F-0'+(i+1),frequency+' 委托双方读回、排期及合同次数',()=>setup(frequency,40000,async({mc,oc,point,draft})=>{
    const read=async(c,id)=>{

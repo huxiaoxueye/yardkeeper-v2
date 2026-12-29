@@ -23,7 +23,7 @@ Page({
   if(!Array.isArray(p.plans)||!Array.isArray(p.occurrences)||!Array.isArray(c.configs))throw Error('本院计划回执无法核对')
   const pointName=id=>(rows(z.points).find(x=>x.id===id)||{}).name||'点位待核对'
   const managers=rows(m.managers),managerName=id=>(managers.find(x=>x.id===id)||{}).name||'未明确负责人'
-  const cs=c.configs.map(x=>({...x,title:pointName(x.pointId)+' · '+x.serviceCode,assigneeName:managerName(x.assigneeId)})),findConfig=id=>cs.find(x=>x.id===id)||{}
+  const cs=c.configs.map(x=>({...x,title:pointName(x.pointId)+' · '+x.serviceCode+' · '+(rows(c.eligibleServices).find(i=>i.pointId===x.pointId&&i.serviceCode===x.serviceCode)?.frequency||x.frequency),assigneeName:managerName(x.assigneeId)})),findConfig=id=>cs.find(x=>x.id===id)||{}
   const plans=p.plans.map(x=>({...x,title:findConfig(x.configId).title||'历史服务配置',stateText:stateText(x)}))
   const occurrences=p.occurrences.map(x=>({...showOccurrence(x),title:findConfig(x.configId||plans.find(p=>p.id===x.planId)?.configId).title||pointName(x.pointId),assigneeName:managerName(x.assigneeId)}))
   return {configs:cs.filter(x=>x.enabled===true),plans,occurrences}

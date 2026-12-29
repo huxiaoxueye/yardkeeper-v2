@@ -26,7 +26,7 @@ Page({
         const matched=r&&['pointId','serviceCode','pricingKind','frequency'].every(k=>x[k]===r[k])&&
           typeof r.archiveOnly==='boolean'&&typeof r.planningEligible==='boolean'&&txt(r.reason)&&
           (r.countLimit===null||Number.isSafeInteger(r.countLimit)&&r.countLimit>0)
-        const schedule=matched&&r.planningEligible?({daily:'每日',weekly:'每周',monthly:'每月',once:'仅一次，非周期'})[r.cadence]:'不可排期'
+        const schedule=matched&&r.planningEligible?({daily:'每日',weekly:r.weekday?x.frequency:'每周',monthly:'每月',once:'仅一次，非周期'})[r.cadence]:'不可排期'
         return {...x,key:JSON.stringify([x.pointId,x.serviceCode]),pointName:name(x.pointId),
           pricingLabel:label(pricingChoices,x.pricingKind),acceptanceLabel:label(acceptChoices,x.acceptanceMode),
           feeText:Number.isSafeInteger(x.feeLimitMinor)?(x.feeLimitMinor/100).toFixed(2):'待核对',
@@ -36,7 +36,7 @@ Page({
       const reviewed=items.length>0&&items.every(x=>x.reviewReady)&&review.items.length===items.length
       const needsArchive=items.some(x=>x.archiveOnly)
       const legacyArchiveBlocked=needsArchive&&v.state==='submitted'&&review?.managerArchiveAcknowledged!==true
-      return {...presentVersion(v),items,reviewed,needsArchive,legacyArchiveBlocked,acknowledged:false,
+      return {...presentVersion(v),weekdayDigest:review?.weekdayDigest||null,weekdayAck:false,items,reviewed,needsArchive,legacyArchiveBlocked,acknowledged:false,
         canSubmit:reviewed&&canEdit&&v.authorId===s.identity.id&&v.state==='draft'&&points.length>0&&points.every(p=>items.some(i=>i.pointId===p.id)),
         canDecide:canConfirm&&v.authorId!==s.identity.id&&v.state==='submitted'}
     })
@@ -58,13 +58,19 @@ Page({
   },
   remove(e){if(!this.editable()||!this.data.canEdit)return;const key=e.currentTarget.dataset.key;this.setData({rows:this.data.rows.filter(x=>x.key!==key)})},
   reason(e){if(!this.editable()||!this.data.canConfirm)return;const id=e.currentTarget.dataset.id;if(this.data.versions.some(x=>x.id===id&&x.canDecide))this.setData({returnReasons:{...this.data.returnReasons,[id]:e.detail.value}})},
-  create(){
+  createWeekday(){return this.create(true)},
+  weekdayChange(e){
+    if(!this.editable())return
+    const id=e.currentTarget.dataset.id,weekdayAck=e.detail.value.includes('weekday')
+    this.setData({versions:this.data.versions.map(v=>v.id===id&&v.weekdayDigest&&(v.canDecide||v.canSubmit)?{...v,weekdayAck}:v)})
+  },
+  create(optIn){
     if(!this.editable()||!this.data.canEdit)return
     const d=this.data,date=/^\d{4}-\d{2}-\d{2}$/
     if(!d.rows.length||!date.test(d.effectiveFrom)||!date.test(d.effectiveTo)||d.effectiveTo<d.effectiveFrom){this.fail('请登记至少一项服务和有效起止日期。');return}
     const items=d.rows.map(({pointId,serviceCode,scopeDescription,pricingKind,frequency,feeLimitMinor,acceptanceMode})=>({pointId,serviceCode,scopeDescription,pricingKind,frequency,feeLimitMinor,acceptanceMode}))
     const effectiveFrom=d.effectiveFrom,effectiveTo=d.effectiveTo
-    return this.mutate('/api/mandates',{items,effectiveFrom,effectiveTo},'version',o=>validId(o.id)&&o.state==='draft'&&o.effectiveFrom===effectiveFrom&&o.effectiveTo===effectiveTo&&sameItems(o.items,items,['pointId','serviceCode','scopeDescription','pricingKind','frequency','feeLimitMinor','acceptanceMode']))
+    return this.mutate('/api/mandates',{items,effectiveFrom,effectiveTo,...(optIn===true?{weekdayPolicy:'shanghai-weekday-v1'}:{})},'version',o=>validId(o.id)&&o.state==='draft'&&o.effectiveFrom===effectiveFrom&&o.effectiveTo===effectiveTo&&sameItems(o.items,items,['pointId','serviceCode','scopeDescription','pricingKind','frequency','feeLimitMinor','acceptanceMode']))
   },
   archive(e){
     if(!this.editable())return
@@ -78,10 +84,11 @@ Page({
     const reason=txt(this.data.returnReasons[id])
     if(action==='confirm'&&v.legacyArchiveBlocked){this.fail('历史版本缺少管家明确仅存档确认，请先退回重新提交。');return}
     if(action==='return'&&!reason){this.fail('请写明要修改的服务或授权条件。');return}
+    if(action!=='return'&&v.weekdayDigest&&!v.weekdayAck){this.fail('请明确核对本版指定星期约定。');return}
     if(action!=='return'&&(!v.reviewed||v.needsArchive&&!v.acknowledged)){
       this.fail('请核实频次。仅存档须明确勾选，也可退回或重新登记。');return
     }
     const expected={submit:'submitted',confirm:'confirmed',return:'returned'}[action]
-    return this.mutate('/api/mandates/'+encodeURIComponent(id)+'/'+action,action==='return'?{reason}:v.needsArchive?{archiveUnrecognized:true}:{},'version',o=>o.id===id&&o.state===expected)
+    return this.mutate('/api/mandates/'+encodeURIComponent(id)+'/'+action,action==='return'?{reason}:{...(v.needsArchive?{archiveUnrecognized:true}:{}),...(v.weekdayDigest?{weekdayDigest:v.weekdayDigest}:{})},'version',o=>o.id===id&&o.state===expected)
   }
 })

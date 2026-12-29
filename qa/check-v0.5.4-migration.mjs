@@ -6,6 +6,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url'
 import {createRequire} from 'node:module'
 import {randomUUID} from 'node:crypto'
 import assert from 'node:assert/strict'
+import {createBackup,restoreBackup} from '../backend/backup.mjs'
 import {historicalBackend} from './history-source.mjs'
 import {createApp as current} from '../backend/server.mjs'
 const repo=fileURLToPath(new URL('../',import.meta.url)),dir=mkdtempSync(join(tmpdir(),'yk-old-archive-ack-')),oldDir=join(dir,'old'),dbPath=join(dir,'old.sqlite')
@@ -16,7 +17,7 @@ const {createApp:legacy}=await import(pathToFileURL(join(oldDir,'backend/server.
 let app,base,manager,owner,count=0,fail=0
 const rows=[]
 const run=async(id,detail,f)=>{try{await f();count++;rows.push({id,detail,state:'PASS'})}catch(e){fail++;rows.push({id,detail,state:'FAIL',error:e.message})}}
-async function start(factory){app=factory({demo:true,dbPath});await new Promise(r=>app.server.listen(0,'127.0.0.1',r));base='http://127.0.0.1:'+app.server.address().port}
+async function start(factory,target=dbPath){app=factory({demo:true,dbPath:target});await new Promise(r=>app.server.listen(0,'127.0.0.1',r));base='http://127.0.0.1:'+app.server.address().port}
 async function req(path,token,yard,role,body){
  const h={};if(token)h.Authorization='Bearer '+token;if(yard)h['X-Yard-Id']=yard;if(role)h['X-Role']=role;if(body!==undefined)h['Content-Type']='application/json'
  const r=await fetch(base+path,{method:body===undefined?'GET':'POST',headers:h,body:body===undefined?undefined:JSON.stringify(path==='/api/demo/session'?body:{clientRequestId:randomUUID(),...body})});return {status:r.status,data:await r.json()}
@@ -24,16 +25,16 @@ async function req(path,token,yard,role,body){
 const ok=r=>{assert.ok(r.status<300&&r.status>=200,JSON.stringify(r.data));return r.data}
 const login=async id=>ok(await req('/api/demo/session',null,null,null,{identityId:id})).token
 const m=(y,p,b)=>req(p,manager,y,'manager',b),o=(y,p,b)=>req(p,owner,y,'owner',b)
-async function make(name,activate){
+async function make(name,activate,ack={},frequency='每周三'){
  const yard=ok(await req('/api/onboarding',manager,null,'manager',{name,ownerId:'demo-owner'})).yard.id
  const zone=ok(await m(yard,'/api/zones',{name:'QA 分区'})).zone
  const point=ok(await m(yard,'/api/points',{zoneId:zone.id,name:'QA 点位',type:'garden',shortNo:'P01'})).point
  const h=ok(await m(yard,'/api/handover',{items:[{pointId:point.id,kind:'normal',note:''}],custodyDeclaration:'none',custodyReason:'',custody:[]})).version
  ok(await m(yard,'/api/handover/'+h.id+'/submit',{expectedContentRevision:1}));ok(await o(yard,'/api/handover/'+h.id+'/confirm',{expectedContentRevision:1}))
- const payload={effectiveFrom:'2020-01-01',effectiveTo:'2099-12-31',items:[{pointId:point.id,serviceCode:'clean',scopeDescription:'QA 委托范围',pricingKind:'included',frequency:'每周三',feeLimitMinor:0,acceptanceMode:'owner'}]}
+ const payload={effectiveFrom:'2020-01-01',effectiveTo:'2099-12-31',items:[{pointId:point.id,serviceCode:'clean',scopeDescription:'QA 委托范围',pricingKind:'included',frequency,feeLimitMinor:0,acceptanceMode:'owner'}]}
  const v=ok(await m(yard,'/api/mandates',payload)).version
- const submitted=ok(await m(yard,'/api/mandates/'+v.id+'/submit',{})).version
- const version=activate?ok(await o(yard,'/api/mandates/'+v.id+'/confirm',{})).version:submitted
+ const submitted=ok(await m(yard,'/api/mandates/'+v.id+'/submit',ack)).version
+ const version=activate?ok(await o(yard,'/api/mandates/'+v.id+'/confirm',ack)).version:submitted
  if(activate)ok(await m(yard,'/api/onboarding/activate',{}))
  return {yard,point,version,payload,raw:app.db.prepare('SELECT * FROM mandate_versions WHERE id=?').get(v.id),items:app.db.prepare('SELECT * FROM mandate_items WHERE mandate_id=?').all(v.id)}
 }
@@ -93,7 +94,39 @@ try{
   assert.equal(ok(await m(waiting.yard,'/api/onboarding')).onboarding.authorizationEffective,true)
   assert.equal((await m(waiting.yard,'/api/configs',{pointId:waiting.point.id,serviceCode:'clean',photoRule:'none',problemOptions:['QA'],assigneeId:'demo-manager',enabled:true})).status,409)
  })
+ await run('WD-old','精确 v0.6.5 备份恢复，已签与待签档案、旧周计划无升级授权',async()=>{
+  await app.close();app=null
+  const old=historicalBackend(repo,'v0.6.5'),tree=join(dir,'v065'),file=join(dir,'v065.sqlite')
+  mkdirSync(tree);execFileSync('tar',['-xf','-','-C',tree],{input:old.archive})
+  await start((await import(pathToFileURL(join(tree,'backend/server.mjs')).href)).createApp,file)
+  manager=await login('demo-manager');owner=await login('demo-owner')
+  const ack={archiveUnrecognized:true}
+  const a=await make('QA 已签',true,ack),b=await make('QA 待签',false,ack),c=await make('QA 原周计划',true,{},'每周一次')
+  const config=x=>m(x.yard,'/api/configs',{pointId:x.point.id,serviceCode:'clean',photoRule:'none',problemOptions:['QA'],assigneeId:'demo-manager',enabled:true})
+  const configId=ok(await config(c)).config.id
+  const date=new Date(Date.now()+864000000).toISOString().slice(0,10)
+  const plan=ok(await m(c.yard,'/api/plans/preview',{configId,dates:[date],time:'08:00'})).preview
+  ok(await m(c.yard,'/api/plans/'+plan.id+'/publish',{}))
+  const snapshot=()=>['mandate_versions','mandate_items','v02_events','service_configs','task_occurrences','onboarding_yards'].map(t=>app.db.prepare('SELECT * FROM '+t+' ORDER BY rowid').all())
+  const before=snapshot()
+  await app.close();app=null
+  const save=join(dir,'saved'),backup=await createBackup(file,save)
+  const restored=restoreBackup(save,join(dir,'restore'),backup.manifestSha256)
+  await start(current,join(restored.directory,'database.sqlite'))
+  manager=await login('demo-manager');owner=await login('demo-owner')
+  for(const x of [a,b]){
+   const r=ok(await o(x.yard,'/api/mandates')).frequencyReviews[0]
+   assert.equal(r.weekdayDigest,undefined);assert.equal(r.items[0].archiveOnly,true)
+  }
+  assert.equal((await config(a)).status,409)
+  const path='/api/mandates/'+b.version.id+'/confirm'
+  assert.equal((await o(b.yard,path,{...ack,weekdayDigest:'fake'})).status,409)
+  assert.deepEqual(snapshot(),before)
+  ok(await o(b.yard,path,ack));ok(await m(b.yard,'/api/onboarding/activate',{}))
+  assert.equal((await config(b)).status,409)
+  assert.deepEqual(snapshot()[4],before[4])
+ })
 }finally{if(app)await app.close();rmSync(dir,{recursive:true,force:true})}
 for(const row of rows)console.log(JSON.stringify(row))
-console.log(JSON.stringify({summary:{passed:count,failed:fail,total:rows.length},legacyCommit:source.commit,legacyTree:source.tree,scope:'exact v0.5.3 local HTTP database, current candidate and native Page shim'}))
+console.log(JSON.stringify({summary:{passed:count,failed:fail,total:rows.length},legacyCommit:source.commit,legacyTree:source.tree,weekdayTree:'87482f45d898f44c3b0c023cbaccb42951a7df5b',scope:'exact v0.6.5 and v0.5.3 local HTTP database, current candidate and native Page shim'}))
 process.exitCode=fail?1:0

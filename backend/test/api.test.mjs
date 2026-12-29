@@ -35,7 +35,7 @@ const post=(login,body,yard='yard-a',role='owner')=>({...auth(login,yard,role),m
 function verifyError(r,status,code) {assert.equal(r.status,status);assert.equal(r.b.error.code,code)}
 test('demo defaults disabled and actual WeChat not configured',async t=>{
   const a=await running(t,{demo:false})
-  assert.deepEqual((await a.http('/api/health')).b,{ok:true,version:'0.6.5',demo:false,wechatConfigured:false})
+  assert.deepEqual((await a.http('/api/health')).b,{ok:true,version:'0.6.6',demo:false,wechatConfigured:false})
   verifyError(await a.http('/api/demo/identities'),404,'NOT_AVAILABLE')
   verifyError(await a.http('/api/demo/session',{method:'POST',body:{identityId:'demo-owner'}}),404,'NOT_AVAILABLE')
   verifyError(await a.http('/api/wechat/session',{method:'POST',body:{code:'not-a-real-wechat-code'}}),503,'WECHAT_NOT_CONFIGURED')

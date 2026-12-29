@@ -1,6 +1,7 @@
-import {cadenceOf,frequencyReview} from './frequency.mjs'
+import {review,weekday,matchesDay} from './weekday.mjs'
+import {cadenceOf} from './frequency.mjs'
 import {createHash,randomUUID,randomBytes} from 'node:crypto'
-import {serviceAuthorization,serviceScope} from './onboarding.mjs'
+import {serviceAuthorization,serviceScope,signedWeekdays} from './onboarding.mjs'
 const now=()=>new Date().toISOString(), hash=o=>createHash('sha256').update(JSON.stringify(o)).digest('hex')
 const canonical=x=>Array.isArray(x)?x.map(canonical):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x
 const localClock=()=>{const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return parts.year+'-'+parts.month+'-'+parts.day+'T'+parts.hour+':'+parts.minute}
@@ -116,10 +117,11 @@ export async function dispatchPlanning(db,demo,req,res,{context,json,send,fail})
   if(!auth.effective)conflict('本院接手与委托尚未生效或已经失效。')
   const r=db.prepare('SELECT m.*,v.effective_from,v.effective_to FROM mandate_items m JOIN mandate_versions v ON v.yard_id=m.yard_id AND v.id=m.mandate_id WHERE m.yard_id=? AND m.mandate_id=? AND m.point_id=? AND m.service_code=?').get(yard,auth.mandateVersionId,p,s)
   if(!r||r.pricing_kind!=='included')conflict('仅已确认套餐内项目可安排；另报价、不管理或缺授权项目不可排计划。')
-  const {cadence,reason}=frequencyReview({serviceCode:s,scopeDescription:r.scope_description,frequency:r.frequency,pricingKind:r.pricing_kind})
+  const item={serviceCode:s,scopeDescription:r.scope_description,frequency:r.frequency,pricingKind:r.pricing_kind}
+  const {cadence,reason,weekday:n}=review(item,weekday(item)&&signedWeekdays(db,yard,r.mandate_id))
   if(!cadence)conflict('不可排期。'+reason)
   if(!serviceScope(db,yard,p,s).allowed)conflict('该委托项目未获授权。')
-  return {...r,cadence}
+  return {...r,cadence,weekday:n}
  }
  const validPeople=(yard,assignee,backup)=>{if(!managerActive(db,yard,assignee))conflict('执行负责人非本院当前有效管家。');if(backup!=null&&(backup===assignee||!managerActive(db,yard,backup)))conflict('替补须为另一名本院有效管家。')}
  const validConfig=(yard,id)=>{
@@ -130,6 +132,7 @@ export async function dispatchPlanning(db,demo,req,res,{context,json,send,fail})
  }
  const slotCheck=(rule,slot)=>{
   const d=slot.slice(0,10)
+  if(rule.weekday&&!matchesDay(d,rule.weekday))conflict('仅限北京时间'+rule.frequency+'，改期也须符合约定。')
   if(d<rule.effective_from||d>rule.effective_to||slot<=localClock())conflict('发生项必须在委托有效期内且为未来时段。')
  }
  const calculate=(yard,cfg,rule,slots,assignee,backup)=>{
@@ -167,7 +170,8 @@ export async function dispatchPlanning(db,demo,req,res,{context,json,send,fail})
   else if(path==='/api/config-templates'){manager(c);r={templates}}
   else if(path==='/api/configs'){
    manager(c);const auth=serviceAuthorization(db,yard)
-   const eligibleServices=auth.effective?db.prepare('SELECT point_id AS pointId,service_code AS serviceCode,scope_description AS scopeDescription,frequency,pricing_kind AS pricingKind,acceptance_mode AS acceptanceMode FROM mandate_items WHERE yard_id=? AND mandate_id=? ORDER BY point_id,service_code').all(yard,auth.mandateVersionId).map(x=>({...x,yardId:yard,planningEligible:x.pricingKind==='included'&&!!cadenceOf(x.frequency),cadence:cadenceOf(x.frequency)})):[]
+   const opted=auth.effective&&signedWeekdays(db,yard,auth.mandateVersionId)
+   const eligibleServices=auth.effective?db.prepare('SELECT point_id AS pointId,service_code AS serviceCode,scope_description AS scopeDescription,frequency,pricing_kind AS pricingKind,acceptance_mode AS acceptanceMode FROM mandate_items WHERE yard_id=? AND mandate_id=? ORDER BY point_id,service_code').all(yard,auth.mandateVersionId).map(x=>({...x,yardId:yard,planningEligible:review(x,opted).planningEligible,cadence:opted&&weekday(x)?'weekly':cadenceOf(x.frequency)})):[]
    r={configs:db.prepare('SELECT c.* FROM service_configs c WHERE yard_id=? AND revision=(SELECT max(revision) FROM service_configs d WHERE d.yard_id=c.yard_id AND d.point_id=c.point_id AND d.service_code=c.service_code) ORDER BY point_id,service_code').all(yard).map(configRow),eligibleServices,managers:db.prepare("SELECT i.id,i.name FROM memberships m JOIN identities i ON i.id=m.identity_id WHERE m.yard_id=? AND m.role='manager' AND m.active=1 AND (m.expires_at IS NULL OR m.expires_at>?) ORDER BY i.id").all(yard,now()),authorizationEffective:auth.effective}
   }else if(path==='/api/labels'){
    manager(c)

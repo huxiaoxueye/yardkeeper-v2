@@ -1,5 +1,5 @@
 import {saveEvidence,checkEvidence,sendEvidence,evidenceRows} from './handover-evidence.mjs'
-import {frequencyReview} from './frequency.mjs'
+import {weekday,operation,weekdayDigest,evidence,review as reviewRule} from './weekday.mjs'
 import {custodyRead,writeCustody,verifyCustodyAction,managers,safeNote} from './custody.mjs'
 import {createHash,randomBytes,randomUUID} from 'node:crypto'
 const now=()=>new Date().toISOString()
@@ -96,11 +96,16 @@ export function serviceAuthorization(db,yardId,at=now()){
  return {effective,mandateVersionId:effective?m.id:null,reason:effective?null:'现状、委托、成员有效性或启用条件尚未满足'}
 }
 // Read-only scope query for later schedule/dispatch code: true at yard level is not payment authorization.
+export function signedWeekdays(db,yard,id){
+ const row=db.prepare('SELECT * FROM mandate_versions WHERE yard_id=? AND id=?').get(yard,id)
+ return !!row&&!!evidence(db,mandateRow(db,row)).signed
+}
 export function serviceScope(db,yardId,pointId,serviceCode){
  const a=serviceAuthorization(db,yardId)
  if(!a.effective)return {allowed:false,priceKind:null,requiresSeparateApproval:true,mandateVersionId:null}
  const row=db.prepare('SELECT pricing_kind,scope_description,fee_limit_minor,acceptance_mode,frequency FROM mandate_items WHERE yard_id=? AND mandate_id=? AND point_id=? AND service_code=?').get(yardId,a.mandateVersionId,pointId,serviceCode)
- const review=row&&frequencyReview({serviceCode,scopeDescription:row.scope_description,pricingKind:row.pricing_kind,frequency:row.frequency})
+ const item=row&&{serviceCode,scopeDescription:row.scope_description,pricingKind:row.pricing_kind,frequency:row.frequency}
+ const review=row&&reviewRule(item,weekday(item)&&signedWeekdays(db,yardId,a.mandateVersionId))
  const allowed=!!(review?.planningEligible||review?.countLimit)
  return {allowed,priceKind:row?.pricing_kind??null,requiresSeparateApproval:!allowed,mandateVersionId:a.mandateVersionId,scopeDescription:row?.scope_description??null,acceptanceMode:row?.acceptance_mode??null,feeLimitMinor:row?.fee_limit_minor??null}
 }
@@ -213,7 +218,10 @@ export async function dispatchOnboarding(db,demo,req,res,{identity,context,json,
   }
   if(path==='/api/mandates'){
    const versions=db.prepare('SELECT * FROM mandate_versions WHERE yard_id=? ORDER BY revision DESC').all(yard).map(row=>mandateRow(db,row))
-   const frequencyReviews=versions.map(v=>({yardId:yard,versionId:v.id,items:v.items.map(frequencyReview),managerArchiveAcknowledged:archiveAck(yard,v.id,v.authorId)}))
+   const frequencyReviews=versions.map(v=>{
+    const e=evidence(db,v),opted=v.state==='confirmed'?e.signed:e.key
+    return {yardId:yard,versionId:v.id,...(opted?{weekdayDigest:e.key}:{}),items:v.items.map(x=>reviewRule(x,opted)),managerArchiveAcknowledged:archiveAck(yard,v.id,v.authorId)}
+   })
    r={versions,frequencyReviews}
   }
   if(path==='/api/public-intros')r={versions:db.prepare('SELECT * FROM public_intro_versions WHERE yard_id=? ORDER BY scope_key,revision DESC').all(yard).map(introRow),publicEnabled:!!db.prepare('SELECT public_enabled FROM yards WHERE id=?').get(yard).public_enabled}
@@ -297,7 +305,7 @@ export async function dispatchOnboarding(db,demo,req,res,{identity,context,json,
    event(c,'point:create',id);response={point:{id,yardId:yard,name,type,zoneId,shortNo,status:'not-recorded',code:null}}
   }else if(path==='/api/handover'||path==='/api/mandates'){
    const h=path.endsWith('handover'),table=h?'handover_versions':'mandate_versions'
-   shape(body,h?['items','clientRequestId','custodyDeclaration','custodyReason','custody','photos']:['items','effectiveFrom','effectiveTo','clientRequestId']);managerDesignated(c)
+   shape(body,h?['items','clientRequestId','custodyDeclaration','custodyReason','custody','photos']:['items','effectiveFrom','effectiveTo','clientRequestId','weekdayPolicy']);managerDesignated(c)
    if(!Array.isArray(body.items)||!body.items.length||body.items.length>150)invalid('必须填写 1 至 150 项。')
    const previous=latest(db,table,yard)
    if(previous?.state==='submitted')conflict('当前版本待业主决定，请先完成该决定。')
@@ -328,12 +336,17 @@ export async function dispatchOnboarding(db,demo,req,res,{identity,context,json,
    }
    if(h)writeCustody(db,yard,id,body,invalid)
    if(h&&body.photos!==undefined)saveEvidence(db,c,id,body.photos,validators,invalid,shape)
+   if(!h&&body.weekdayPolicy!==undefined){
+    const v=mandateRow(db,latest(db,table,yard))
+    if(body.weekdayPolicy!=='shanghai-weekday-v1'||!v.items.some(weekday))invalid('请明确至少一个套餐项目的单一星期。')
+    event(c,operation('draft'),id,weekdayDigest(v,onboard(c).owner_id))
+   }
    event(c,h?'handover:draft':'mandate:draft',id)
    const row=db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(id);response={version:h?handoverRow(db,row):mandateRow(db,row)}
   }else if(action&&action[1]!=='public-intros'){
    const [,kind,id,op]=action,h=kind==='handover',table=h?'handover_versions':'mandate_versions'
    if(!['submit','confirm','return'].includes(op))notFound()
-   shape(body,h?['clientRequestId','reason','expectedContentRevision','expectedEvidenceIds']:op==='return'?['clientRequestId','reason']:['clientRequestId','reason','archiveUnrecognized'])
+   shape(body,h?['clientRequestId','reason','expectedContentRevision','expectedEvidenceIds']:op==='return'?['clientRequestId','reason']:['clientRequestId','reason','archiveUnrecognized','weekdayDigest'])
    const r=db.prepare(`SELECT * FROM ${table} WHERE yard_id=? AND id=?`).get(yard,id);if(!r)notFound()
    if(h){if(body.expectedEvidenceIds===null)invalid('照片核对列表不正确。');checkEvidence(db,c,r,body.expectedEvidenceIds)}
    if(h&&op!=='return')verifyCustodyAction(db,r,body,conflict)
@@ -341,7 +354,10 @@ export async function dispatchOnboarding(db,demo,req,res,{identity,context,json,
    if(latest(db,table,yard).id!==id)conflict('此版本已经不是当前版本。')
    const checkFrequency=()=>{
     if(h)return
-    const unresolved=mandateRow(db,r).items.map(frequencyReview).find(i=>i.archiveOnly)
+    const v=mandateRow(db,r),e=evidence(db,v)
+    if(body.weekdayDigest!==e.key||e.key&&op==='confirm'&&!e.submitted)conflict('请核对同一版本的指定星期并明确勾选，旧版不可补签。')
+    if(e.key)event(c,operation(op),id,e.key)
+    const unresolved=v.items.map(x=>reviewRule(x,e.key)).find(i=>i.archiveOnly)
     if(unresolved&&op==='confirm'&&!archiveAck(yard,id,r.author_id))
      conflict('该历史待确认版本缺少管家明确的仅存档确认，请先退回并由管家重新提交。')
     if(unresolved&&body.archiveUnrecognized!==true)
