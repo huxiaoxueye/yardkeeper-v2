@@ -2,6 +2,7 @@
   <view class="eyebrow">院管家 · 开发预览</view>
   <view class="row"><view class="headline">{{yardName || '我的院落'}}</view><view class="pill">{{roleText}}</view></view>
   <view class="muted">{{identityName}} · 已授权 {{yardCount}} 座院落</view>
+  <button wx:if="{{hasManager}}" class="secondary" bindtap="today">管家今日 · 全部负责院落</button>
   <view class="actions">
     <button class="simple" bindtap="choose">切换院落 / 身份</button>
     <button class="simple" bindtap="logout" disabled="{{signingOut}}" loading="{{signingOut}}">退出登录</button>
@@ -20,15 +21,17 @@
       <button wx:else class="primary" bindtap="scan">扫码查点位</button>
       <button class="secondary" bindtap="contact">{{role==='owner'?'联系管家':'联系业主'}}</button>
     </view>
-    <button class="simple" bindtap="requests">服务请求 · {{requestCount}} 条</button>
+    <button class="simple" bindtap="requests">服务请求 · {{requestCount}} 条待回复</button>
+    <view wx:if="{{needsAssignmentCount}}" class="card warning"><view class="title">{{needsAssignmentCount}} 项责任人待核对</view><view class="sub">原负责人未分配或资格变化，尚不能视为有人接单。</view><button class="simple" bindtap="requests">查看相关请求</button></view>
     <view wx:for="{{sections}}" wx:key="key" class="card {{item.key==='risk'?'risk':item.key==='pending'?'warning':''}}">
       <view class="title">{{item.title}}</view>
       <view wx:if="{{!item.items.length}}" class="sub">{{item.empty}}</view>
       <view wx:for="{{item.items}}" wx:for-item="entry" wx:key="key" class="item">
         <view class="wrap">{{entry.title}}</view><view wx:if="{{entry.detail}}" class="sub">{{entry.detail}}</view>
+        <button wx:if="{{entry.requestId}}" class="simple" data-id="{{entry.requestId}}" bindtap="openRequest">查看详情</button>
       </view>
     </view>
     <view class="actions"><button class="secondary" bindtap="points">全部点位</button><button class="simple" bindtap="scan">扫一扫</button></view>
-    <view class="info">此版本仅支持基本院况、点位和请求留言。巡查、审批、照片、月报等功能待后续版本实现。</view>
+    <view class="info">此版本支持基本院况、点位、请求留言及服务请求安排。巡查、费用审批、照片、月报等功能待后续版本实现。</view>
   </block>
 </view>

@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID, createHash } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 
@@ -14,7 +14,11 @@ export function openDb(path, demo) {
   const db = new DatabaseSync(path)
   try {
     db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;')
-    db.exec(`
+    // Check schema versions before any writes; unsupported databases must fail closed.
+    const hasMigrations=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'").get()
+    if(hasMigrations) checkMigrations(db)
+    tx(db,()=>{
+      db.exec(`
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY,value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS identities (id TEXT PRIMARY KEY,name TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS yards (id TEXT PRIMARY KEY,name TEXT NOT NULL,public_enabled INTEGER NOT NULL DEFAULT 0 CHECK(public_enabled IN (0,1)));
@@ -63,7 +67,6 @@ export function openDb(path, demo) {
         UNIQUE(yard_id,created_by,client_request_id)
       );
     `)
-    tx(db,()=>{
       const mode=db.prepare('SELECT value FROM meta WHERE key=?').get('demo')
       const expected=demo?'1':'0'
       if(mode && mode.value!==expected) throw new Error('Database/demo mode mismatch. Use separate data files.')
@@ -71,9 +74,93 @@ export function openDb(path, demo) {
         db.prepare('INSERT INTO meta VALUES (?,?)').run('demo',expected)
         if(demo) seed(db)
       }
+      migrate(db)
     })
     return db
   } catch(e){db.close();throw e}
+}
+const LIFE_SQL=`
+ALTER TABLE requests RENAME TO requests_v1;
+CREATE TABLE requests (
+  id TEXT PRIMARY KEY,yard_id TEXT NOT NULL REFERENCES yards(id),created_by TEXT NOT NULL REFERENCES identities(id),
+  point_id TEXT,title TEXT NOT NULL,description TEXT NOT NULL,client_request_id TEXT NOT NULL,desired_date TEXT,
+  status TEXT NOT NULL DEFAULT 'awaiting-reply' CHECK(status IN ('awaiting-reply','withdrawn','accepted','reschedule-proposed','declined')),
+  created_at TEXT NOT NULL,version INTEGER NOT NULL DEFAULT 1 CHECK(version>=1),
+  assigned_manager_id TEXT REFERENCES identities(id),reply_due_at TEXT,scheduled_date TEXT,proposal_date TEXT,reply_text TEXT,
+  updated_at TEXT NOT NULL,
+  UNIQUE(yard_id,id),UNIQUE(yard_id,created_by,client_request_id),
+  CHECK((status='accepted' AND scheduled_date IS NOT NULL AND proposal_date IS NULL) OR
+    (status='reschedule-proposed' AND proposal_date IS NOT NULL) OR
+    (status IN ('awaiting-reply','withdrawn','declined') AND scheduled_date IS NULL AND proposal_date IS NULL)),
+  FOREIGN KEY(yard_id,point_id) REFERENCES points(yard_id,id)
+);
+CREATE TABLE request_events(
+  id TEXT PRIMARY KEY,yard_id TEXT NOT NULL,request_id TEXT NOT NULL,
+  event_kind TEXT NOT NULL,actor_id TEXT REFERENCES identities(id),role TEXT NOT NULL,
+  at TEXT NOT NULL,prev_version INTEGER NOT NULL,next_version INTEGER NOT NULL,reason TEXT,from_date TEXT,to_date TEXT,
+  UNIQUE(request_id,next_version),FOREIGN KEY(yard_id,request_id) REFERENCES requests(yard_id,id)
+);
+CREATE TABLE request_responses(
+  id TEXT PRIMARY KEY,yard_id TEXT NOT NULL,request_id TEXT NOT NULL,manager_id TEXT NOT NULL REFERENCES identities(id),
+  action TEXT NOT NULL,proposal_date TEXT,text TEXT,created_at TEXT NOT NULL,version INTEGER NOT NULL,
+  FOREIGN KEY(yard_id,request_id) REFERENCES requests(yard_id,id)
+);
+CREATE TABLE request_handoffs(
+  id TEXT PRIMARY KEY,yard_id TEXT NOT NULL,request_id TEXT NOT NULL,from_manager_id TEXT NOT NULL REFERENCES identities(id),
+  to_manager_id TEXT NOT NULL REFERENCES identities(id),created_at TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN ('pending','accepted','cancelled')),
+  accepted_at TEXT,reason TEXT,UNIQUE(yard_id,id),CHECK(from_manager_id<>to_manager_id),
+  FOREIGN KEY(yard_id,request_id) REFERENCES requests(yard_id,id)
+);
+CREATE UNIQUE INDEX one_pending_request_handoff ON request_handoffs(request_id) WHERE status='pending';
+CREATE TABLE request_schedules(
+  yard_id TEXT NOT NULL,request_id TEXT PRIMARY KEY,manager_id TEXT NOT NULL REFERENCES identities(id),
+  scheduled_date TEXT NOT NULL,updated_at TEXT NOT NULL,version INTEGER NOT NULL,
+  FOREIGN KEY(yard_id,request_id) REFERENCES requests(yard_id,id)
+);
+CREATE TABLE command_receipts(
+  yard_id TEXT NOT NULL,actor_id TEXT NOT NULL REFERENCES identities(id),role TEXT NOT NULL,
+  command TEXT NOT NULL,key TEXT NOT NULL,canonical_body_digest TEXT NOT NULL,
+  request_id TEXT NOT NULL,response_json TEXT NOT NULL,created_at TEXT NOT NULL,
+  PRIMARY KEY(yard_id,actor_id,role,command,key),FOREIGN KEY(yard_id,request_id) REFERENCES requests(yard_id,id)
+);
+`
+const sha=s=>createHash('sha256').update(s).digest('hex')
+const checks=[null,sha('yardkeeper-v2-v0.1.0-baseline'),sha(LIFE_SQL)]
+function checkMigrations(db) {
+  const rows=db.prepare('SELECT version,checksum FROM schema_migrations ORDER BY version').all()
+  if(rows.some((r,i)=>r.version!==i+1||r.checksum!==checks[r.version])||rows.length>2)
+    throw new Error('Unsupported or inconsistent schema migration. Do not overwrite existing data.')
+  return rows.length
+}
+export function managerCandidates(db,yardId,exclude=null,at=new Date().toISOString()) {
+  // Prefer a dedicated manager, then stable identity ID. Never assign the requester.
+  return db.prepare(`SELECT i.id,i.name FROM memberships m JOIN identities i ON i.id=m.identity_id
+    WHERE m.yard_id=? AND m.role='manager' AND m.active=1 AND (m.expires_at IS NULL OR m.expires_at>?)
+    AND (? IS NULL OR m.identity_id<>?)
+    ORDER BY EXISTS(SELECT 1 FROM memberships om WHERE om.yard_id=m.yard_id AND om.identity_id=m.identity_id
+                      AND om.role='owner' AND om.active=1 AND (om.expires_at IS NULL OR om.expires_at>?)),i.id`)
+    .all(yardId,at,exclude,exclude,at)
+}
+export const replyDeadline=at=>new Date(new Date(at).getTime()+24*3600*1000).toISOString()
+function migrate(db) {
+  db.exec('CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY,applied_at TEXT NOT NULL,checksum TEXT NOT NULL)')
+  const n=checkMigrations(db)
+  const at=new Date().toISOString()
+  const log=db.prepare('INSERT INTO schema_migrations VALUES (?,?,?)')
+  if(n===0)log.run(1,at,checks[1])
+  if(n<=1) {
+    db.exec(LIFE_SQL)
+    const old=db.prepare('SELECT * FROM requests_v1 ORDER BY id').all()
+    const insert=db.prepare('INSERT INTO requests(id,yard_id,created_by,point_id,title,description,client_request_id,desired_date,status,created_at,assigned_manager_id,reply_due_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    for(const r of old) {
+      const candidate=r.status==='awaiting-reply'?managerCandidates(db,r.yard_id,r.created_by,at)[0]:null
+      insert.run(r.id,r.yard_id,r.created_by,r.point_id,r.title,r.description,r.client_request_id,r.desired_date,r.status,r.created_at,candidate?.id??null,candidate?replyDeadline(at):null,at)
+      db.prepare('INSERT INTO request_events VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(randomUUID(),r.yard_id,r.id,'migrated',null,'system',at,0,1,'保留历史原状态；待回复项从升级时起安排现有有效责任人，非原历史承诺。',null,null)
+    }
+    db.exec('DROP TABLE requests_v1')
+    if(db.prepare('PRAGMA foreign_key_check').all().length)throw new Error('Migration foreign key check failed.')
+    log.run(2,at,checks[2])
+  }
 }
 function seed(db) {
   const ins=db.prepare('INSERT INTO identities VALUES (?,?)')

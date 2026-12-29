@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -61,7 +61,7 @@ let a,b,p1,p2,pb,old,ownerA,managerA,managerB,dualOwner,dualManager,otherB
 let data,receipt,collision,contact
 try {
   await start(true,dbPath)
-  await run('S2-01a','演示健康检查与微信未配置',async()=>{const h=ok(await req('/api/health'));assert.equal(h.ok,true);assert.equal(h.version,'0.1.0');assert.equal(h.demo,true);assert.equal(h.wechatConfigured,false)})
+  await run('S2-01a','演示健康检查与微信未配置',async()=>{const h=ok(await req('/api/health'));assert.equal(h.ok,true);assert.equal(h.version,process.env.QA_EXPECTED_VERSION||JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version);assert.equal(h.demo,true);assert.equal(h.wechatConfigured,false)})
   await run('S2-01b','合成身份列表与六名演示身份',async()=>{const d=ok(await req('/api/demo/identities'));assert.equal(d.identities.length,6)})
   owner=await login('demo-owner'); manager=await login('demo-manager'); dual=await login('demo-dual'); guest=await login('demo-visitor');other=await login('demo-owner-other');third=await login('demo-owner-third')
   a=owner.yards[0];b=other.yards[0]

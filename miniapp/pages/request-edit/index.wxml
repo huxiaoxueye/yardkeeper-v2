@@ -5,8 +5,9 @@
   <view wx:if="{{receipt}}" class="card tinted">
     <view class="title">已收到服务请求回执</view>
     <view>记录编号：{{receipt.id}}</view><view>{{receipt.title}}</view>
-    <view class="sub">请求已登记，等待管家回复。没有自动批准费用，也不会自动扣款。</view>
+    <view class="sub">请求已登记，当前处理状态以服务请求详情为准。没有自动批准费用，也不会自动扣款。</view>
     <button class="primary" bindtap="history">查看请求记录</button>
+    <button class="secondary" bindtap="detail">查看本次请求详情</button>
   </view>
   <block wx:elif="{{!checking && !blocked}}">
     <view wx:if="{{pointName}}" class="card tinted"><view class="label">已确认位置</view><view class="title">{{pointName}}</view></view>

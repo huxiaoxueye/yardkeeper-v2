@@ -5,10 +5,16 @@ function textOf(item) {
 }
 function rows(items) {
   if (!Array.isArray(items)) return []
-  return items.map((item,i)=>({key:String(item && item.id || i), title:textOf(item), detail:typeof item==='object' && item ? String(item.detail || item.subtitle || item.status || item.dueAt || '') : ''})).filter(v=>v.title)
+  return items.map((item,i)=>{
+    const v=typeof item==='object'&&item?item:{}
+    const status=v.status?statusLabel(v.status):''
+    const detail=[v.detail||v.subtitle||status||v.dueAt||'',v.proposalDate?'建议日期：'+v.proposalDate:'',v.scheduledDate?'安排日期：'+v.scheduledDate:'',v.replyDueAt?'回复期限：'+v.replyDueAt:'',v.overdue?'已逾期':'',v.kind==='needs-assignment'?'待负责人核对':''].filter(Boolean).join(' · ')
+    const isRequest=(v.kind==='request'||v.kind==='needs-assignment')||Boolean(v.proposalDate)||(v.authorization===false&&Boolean(v.scheduledDate))
+    return {key:String(v.id||i),title:textOf(item),detail,requestId:isRequest&&typeof v.id==='string'?v.id:''}
+  }).filter(v=>v.title)
 }
 function statusLabel(status) {
-  return ({'awaiting-reply':'待管家回复',withdrawn:'已撤回',pending:'待管家回复',submitted:'待管家回复',accepted:'已接单',cancelled:'已撤回',rejected:'未接单',responded:'已回复',new:'待管家回复'})[status] || String(status || '状态待核对')
+  return ({'awaiting-reply':'待管家回复',withdrawn:'已撤回',pending:'待管家回复',submitted:'待管家回复',accepted:'已接单','needs-assignment':'待负责人核对','reschedule-proposed':'待业主确认日期',declined:'暂不接单',cancelled:'已撤回',rejected:'未接单',responded:'已回复',new:'待管家回复'})[status] || (typeof status==='string' && /[\u3400-\u9fff]/.test(status) ? status : '状态待核对')
 }
 function pointStatus(status) { return ({'not-recorded':'未记录',normal:'正常',attention:'需关注',abnormal:'异常',unavailable:'无法检查'})[status] || (status ? '状态待核对' : '未记录') }
 function scanView(raw) {

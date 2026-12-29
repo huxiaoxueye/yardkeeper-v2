@@ -43,7 +43,7 @@ Page({
     this.setData({pending:true,busy:true,error:''})
     try {
       const result=await api.request('/api/requests',{method:'POST',snapshot:this.s,data:{...this.draft.payload,clientRequestId:this.draft.clientRequestId}})
-      if(!receiptOk(result,'request',this.pointId))throw Error('回执校验未完成，请从服务请求核对后重试。')
+      if(!receiptOk(result,'request',this.pointId,this.s.context.yardId))throw Error('回执校验未完成，请从服务请求核对后重试。')
       this.session.clearDraft(this.pointId)
       this.setData({receipt:result.request,pending:false,busy:false})
     }catch(e){
@@ -58,5 +58,6 @@ Page({
     }
   },
   onUnload(){this.save()},
-  history(){api.relaunch('/pages/requests/index')}
+  history(){api.relaunch('/pages/requests/index')},
+  detail(){const r=this.data.receipt;if(r&&this.session.isCurrent(this.s))api.navigate('/pages/request-detail/index?yardId='+encodeURIComponent(this.s.context.yardId)+'&id='+encodeURIComponent(r.id))}
 })

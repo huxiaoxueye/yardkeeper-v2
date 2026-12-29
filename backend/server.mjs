@@ -2,14 +2,15 @@ import { createServer } from 'node:http'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { openDb, tx } from './db.mjs'
+import { openDb, tx, managerCandidates } from './db.mjs'
+import { createRequest, listRequests, detail, parseCommand, command, today } from './lifecycle.mjs'
 
-const VERSION='0.1.0'
+const VERSION='0.1.1'
 const roles = new Set(['owner','manager'])
 const now=()=>new Date().toISOString()
 const digest=t=>createHash('sha256').update(t,'utf8').digest('hex')
-class ApiError extends Error { constructor(status,code,message){super(message);this.status=status;this.code=code} }
-const fail=(status,code,message)=>{throw new ApiError(status,code,message)}
+class ApiError extends Error { constructor(status,code,message,details){super(message);this.status=status;this.code=code;this.details=details} }
+const fail=(status,code,message,details)=>{throw new ApiError(status,code,message,details)}
 const hidden=()=>fail(404,'NOT_AVAILABLE','此处暂无可访问的介绍。')
 function send(res,status,body) {
   res.writeHead(status,{
@@ -77,9 +78,6 @@ function context(db,req) {
   if(!m)fail(403,'FORBIDDEN','没有当前院落或身份的权限。')
   return {i,yard:{id:m.yard_id,name:m.name},role}
 }
-function requestRow(row) {
-  return {id:row.id,title:row.title,description:row.description,pointId:row.point_id,status:row.status,createdAt:row.created_at,createdBy:row.created_by,authorization:false,desiredDate:row.desired_date}
-}
 const messageRow=r=>({id:r.id,body:r.body,createdAt:r.created_at,createdBy:r.created_by})
 function points(db,yardId) {
   return db.prepare('SELECT p.id,p.name,p.type,p.status,c.code FROM points p LEFT JOIN scan_codes c ON c.point_id=p.id AND c.active=1 WHERE p.yard_id=? ORDER BY p.id').all(yardId)
@@ -109,14 +107,17 @@ function scan(db,req,code) {
   }
   return {visibility:'private',yard,point}
 }
-function getRequests(db,yardId) {return db.prepare('SELECT * FROM requests WHERE yard_id=? ORDER BY created_at DESC,id DESC').all(yardId).map(requestRow)}
 function home(db,c) {
-  const requests=getRequests(db,c.yard.id)
+  const requests=listRequests(db,c)
   const queued=requests.filter(x=>x.status==='awaiting-reply')
-  // No inspection facts or fees have been recorded in v0.1; empty arrays must never imply normality.
-  return {yard:c.yard,role:c.role,risks:[],pending:[],recentResults:[],nextArrangements:[],
-    todos:c.role==='manager'?queued.map(x=>({id:x.id,title:x.title,status:x.status,kind:'request'})):[],
-    requestCount:queued.length,message:'尚无现场巡查记录；暂无数据不代表现场正常。'}
+  const assigned=requests.filter(x=>x.assignedManagerId===c.i.id&&x.status==='awaiting-reply')
+  const transfers=requests.filter(x=>x.allowedActions.includes('accept-handoff'))
+  const assignmentReview=requests.filter(x=>x.needsAssignment&&x.createdBy!==c.i.id)
+  const otherTodos=[...assigned,...transfers].filter(x=>!assignmentReview.some(y=>y.id===x.id))
+  const todos=[...otherTodos,...assignmentReview].map(x=>({id:x.id,title:x.title,status:x.status,kind:x.needsAssignment?'needs-assignment':'request',overdue:x.overdue,replyDueAt:x.replyDueAt}))
+  return {yard:c.yard,role:c.role,risks:c.role==='owner'?requests.filter(x=>x.needsAssignment).map(x=>({id:x.id,title:x.title,status:x.status,message:'责任管家未分配或资格变化，请联系核对'})):[],needsAssignmentCount:requests.filter(x=>x.needsAssignment).length,pending:c.role==='owner'?requests.filter(x=>x.allowedActions.includes('decide-reschedule')).map(x=>({id:x.id,title:x.title,status:x.status,proposalDate:x.proposalDate})):[],recentResults:[],
+    nextArrangements:requests.filter(x=>x.scheduledDate).map(x=>({id:x.id,title:x.title,scheduledDate:x.scheduledDate,status:x.status,authorization:false})),
+    todos:c.role==='manager'?todos:[],requestCount:queued.length,message:'尚无现场巡查记录；暂无数据不代表现场正常。已确认安排不等于开工或费用授权。',notificationState:'not-configured'}
 }
 async function dispatch(db,demo,req,res) {
   const method=req.method
@@ -158,7 +159,27 @@ async function dispatch(db,demo,req,res) {
   if(path.startsWith('/api/scan/')&&method==='GET')return send(res,200,scan(db,req,path.slice('/api/scan/'.length)))
   if(path==='/api/home'&&method==='GET')return send(res,200,home(db,context(db,req)))
   if(path==='/api/points'&&method==='GET')return send(res,200,{points:points(db,context(db,req).yard.id)})
-  if(path==='/api/requests'&&method==='GET')return send(res,200,{requests:getRequests(db,context(db,req).yard.id)})
+  if(path==='/api/requests'&&method==='GET')return send(res,200,{requests:listRequests(db,context(db,req))})
+  if(path==='/api/today'&&method==='GET') {
+    const i=identity(db,req)
+    if(req.headers['x-role']!=='manager')fail(403,'FORBIDDEN','请选择管家身份。')
+    return send(res,200,today(db,i,memberships(db,i.id),fail))
+  }
+  if(path==='/api/managers'&&method==='GET') {
+    const c=context(db,req)
+    if(c.role!=='manager')fail(403,'FORBIDDEN','仅当前院管家可查看接收人员。')
+    return send(res,200,{managers:managerCandidates(db,c.yard.id)})
+  }
+  const requestMatch=path.match(/^\/api\/requests\/([A-Za-z0-9_-]{1,100})(?:\/(reply|withdraw|decide-reschedule|handoff|claim-assignment))?$/)
+  if(requestMatch&&method==='GET'&&!requestMatch[2])return send(res,200,detail(db,context(db,req),requestMatch[1],fail))
+  const handoffMatch=path.match(/^\/api\/handoffs\/([A-Za-z0-9_-]{1,100})\/accept$/)
+  if(method==='POST'&&((requestMatch&&requestMatch[2])||handoffMatch)){
+    context(db,req)
+    const action=handoffMatch?'accept-handoff':requestMatch[2],id=handoffMatch?handoffMatch[1]:requestMatch[1]
+    const input=parseCommand(action,await json(req),{fail,string,dateOrNull,bodyObject})
+    const result=tx(db,()=>command(db,context(db,req),action,id,input,fail))
+    return send(res,200,result)
+  }
   if(path==='/api/requests'&&method==='POST') {
     let c=context(db,req)
     if(c.role!=='owner'){req.resume();fail(403,'FORBIDDEN','仅当前业主身份可发起安排请求。')}
@@ -168,20 +189,7 @@ async function dispatch(db,demo,req,res) {
     const pointId=string(o.pointId,'点位',100,{optional:true})
     const clientId=string(o.clientRequestId,'提交编号',100)
     const desired=dateOrNull(o.desiredDate)
-    const result=tx(db,()=>{
-      // Re-evaluate membership after the asynchronous body read.
-      c=context(db,req)
-      if(c.role!=='owner')fail(403,'FORBIDDEN','仅当前业主身份可发起安排请求。')
-      if(pointId&&!db.prepare('SELECT 1 FROM points WHERE yard_id=? AND id=?').get(c.yard.id,pointId))fail(400,'POINT_NOT_IN_YARD','点位不属于当前院落，请重新核对位置。')
-      const old=db.prepare('SELECT * FROM requests WHERE yard_id=? AND created_by=? AND client_request_id=?').get(c.yard.id,c.i.id,clientId)
-      if(old) {
-        if(old.title!==title||old.description!==description||old.point_id!==pointId||old.desired_date!==desired)fail(409,'IDEMPOTENCY_CONFLICT','同一提交编号已对应其他内容，请查看原回执。')
-        return {request:requestRow(old),replayed:true}
-      }
-      const id=randomUUID()
-      db.prepare('INSERT INTO requests(id,yard_id,created_by,point_id,title,description,client_request_id,desired_date,created_at) VALUES (?,?,?,?,?,?,?,?,?)').run(id,c.yard.id,c.i.id,pointId,title,description,clientId,desired,now())
-      return {request:requestRow(db.prepare('SELECT * FROM requests WHERE id=?').get(id)),replayed:false}
-    })
+    const result=tx(db,()=>createRequest(db,context(db,req),{title,description,pointId,clientId,desired},fail))
     return send(res,result.replayed?200:201,result)
   }
   if(path==='/api/contact'&&method==='GET') {
@@ -215,7 +223,7 @@ export function createApp({demo=false,dbPath=':memory:'}={}) {
   const server=createServer({requestTimeout:15000,headersTimeout:5000,maxHeaderSize:8192},async(req,res)=>{
     try{await dispatch(db,demo,req,res)}catch(e){
       if(!res.headersSent) {
-        if(e instanceof ApiError)send(res,e.status,{error:{code:e.code,message:e.message}})
+        if(e instanceof ApiError)send(res,e.status,{error:{code:e.code,message:e.message,...(e.details??{})}})
         else send(res,500,{error:{code:'INTERNAL_ERROR',message:'服务暂时不可用。'}})
       }else res.end()
       req.resume()

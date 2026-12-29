@@ -35,10 +35,21 @@ function createState() {
     return snapshot()
   }
   function refreshYards(value) {
-    yards = validYards(value)
+    const next=validYards(value)
+    const permissions=list=>list.flatMap(y=>y.roles.map(r=>JSON.stringify([y.id,r]))).sort().join('|')
+    const changed=permissions(yards)!==permissions(next)
+    yards=next
+    // A revoked role in any院落 invalidates that role's pending drafts, not
+    // merely the currently visible one. A changed scope invalidates responses
+    // that began under the previous permission snapshot.
+    for(const key of drafts.keys()){
+      const [account,yardId,role]=JSON.parse(key)
+      if(!identity||account!==identity.id||!yards.some(y=>y.id===yardId&&y.roles.includes(role)))drafts.delete(key)
+    }
+    if(changed)epoch++
     if (selected) {
       const y = yards.find(y => y.id === selected.yardId && y.roles.includes(selected.role))
-      if (!y) { selected = null; drafts.clear(); epoch++ }
+      if (!y) { selected = null; if(!changed)epoch++ }
       else if (y.name !== selected.yardName) selected.yardName = y.name
     }
     return snapshot()

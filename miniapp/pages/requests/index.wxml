@@ -9,7 +9,12 @@
     <view class="row"><view class="title wrap">{{item.title}}</view><view class="pill">{{item.statusText}}</view></view>
     <view class="wrap">{{item.description}}</view>
     <view wx:if="{{item.desiredDate}}" class="sub">希望完成：{{item.desiredDate}}</view>
+    <view wx:if="{{item.assignedManagerName}}" class="sub">负责人：{{item.assignedManagerName}}</view>
+    <view wx:if="{{item.replyDueAt}}" class="sub">回复期限：{{item.replyDueAt}} {{item.overdue?'· 已逾期':''}}</view>
+    <view wx:if="{{item.scheduledDate}}" class="sub">已安排日期：{{item.scheduledDate}}（不等于已完成）</view>
+    <view wx:if="{{item.proposalDate}}" class="sub">待确认日期：{{item.proposalDate}}</view>
     <view class="sub">记录编号：{{item.id}}</view><view class="sub">提交：{{item.createdAt}}</view>
     <view class="info">该请求没有产生费用授权。</view>
+    <button class="secondary" data-id="{{item.id}}" bindtap="detail">查看详情与下一步</button>
   </view>
 </view>

@@ -1,0 +1,55 @@
+<view class="screen">
+  <view class="eyebrow">{{yardName}} · {{roleText}}</view><view class="headline">服务请求详情</view>
+  <view wx:if="{{loading}}" class="info">正在核对当前版本、负责人及权限…</view>
+  <view wx:if="{{error}}" class="error">{{error}}<button class="simple" bindtap="retryLoad" disabled="{{busy}}">刷新记录</button></view>
+  <view wx:if="{{receipt}}" class="card tinted">{{receipt}}</view>
+  <view wx:if="{{request}}" class="card">
+    <view class="row"><view class="title">{{request.title}}</view><view class="pill">{{request.statusText}}</view></view>
+    <view class="wrap">{{request.description || '无补充说明'}}</view>
+    <view wx:if="{{request.pointId}}" class="sub">关联点位：{{request.pointName || request.pointId}}</view>
+    <view class="item"><view class="label">当前负责人</view><view>{{request.assignedText}}</view></view>
+    <view class="item"><view class="label">预计回复期限</view><view>{{request.deadlineText}} {{request.overdue?'· 已逾期':''}}</view></view>
+    <view class="item"><view class="label">业主期望日期</view><view>{{request.desiredDate || '未指定'}}</view></view>
+    <view class="item"><view class="label">已安排日程</view><view>{{request.scheduledDate || '尚未安排'}}</view><view wx:if="{{request.scheduledDate}}" class="sub">安排不等于已执行或已验收。</view></view>
+    <view wx:if="{{request.proposalDate}}" class="item">
+      <view class="label">建议日期（待业主确认）</view><view>{{request.proposalDate}}</view>
+      <view wx:if="{{request.scheduledDate}}" class="sub">未获同意前，原日程 {{request.scheduledDate}} 不变。</view>
+    </view>
+    <view wx:if="{{request.replyText}}" class="item"><view class="label">回复说明</view><view class="wrap">{{request.replyText}}</view></view>
+    <view wx:if="{{request.pendingHandoff}}" class="item"><view class="label">待接收转交</view><view>{{request.pendingHandoff.toManagerName}}</view><view class="sub">接收前原负责人仍负责。</view></view>
+    <view class="item"><view class="label">下一步</view><view>{{request.nextText}}</view></view>
+    <view class="sub">编号：{{request.id}} · 版本 {{request.version}}</view>
+    <view class="sub">提交：{{request.createdAt}} · 更新：{{request.updatedAt || request.createdAt}}</view>
+    <view class="info">本请求及安排不构成费用授权。微信订阅通知未配置，以站内记录和待办为准。</view>
+  </view>
+  <view wx:if="{{pending}}" class="card warning">
+    <view class="title">{{conflict?'原版本被拒绝':'原提交待确认'}}</view><view class="wrap">{{pendingSummary}}</view>
+    <button wx:if="{{!conflict}}" class="primary" bindtap="submit" disabled="{{busy||loading||!request}}" loading="{{busy}}">按原编号重试</button>
+    <button wx:else class="primary" bindtap="reviewConflict">核对新版本与原意见</button>
+  </view>
+  <view wx:if="{{request&&!pending&&!choice&&actions.length}}" class="card">
+    <view class="title">当前可以做什么</view>
+    <button wx:for="{{actions}}" wx:key="id" class="secondary" bindtap="choose" data-id="{{item.id}}">{{item.label}}</button>
+  </view>
+  <view wx:if="{{request&&!pending&&choice}}" class="card warning">
+    <view class="title">{{choice.label}}</view><view class="sub">{{choice.description}}</view>
+    <view wx:if="{{choice.id==='accept'}}" class="item">安排日期：{{request.desiredDate}}</view>
+    <view wx:if="{{choice.id==='confirm'||choice.id==='reject'}}" class="item">待确认日期：{{request.proposalDate}}</view>
+    <view wx:if="{{choice.needsDate}}" class="field"><view class="label">建议日期</view><picker mode="date" value="{{date}}" bindchange="date"><view class="card">{{date || '选择日期'}}</view></picker></view>
+    <view wx:if="{{choice.needsManager}}" class="field"><view class="label">接收管家</view><picker mode="selector" range="{{managers}}" range-key="name" bindchange="selectManager"><view class="card">{{managerName || '选择同院有效管家'}}</view></picker></view>
+    <view wx:if="{{choice.id!=='acceptHandoff'&&choice.id!=='claim'}}" class="field">
+      <view class="label">说明{{choice.needsReason?'（必填）':'（选填）'}}</view><textarea value="{{reason}}" bindinput="reason" maxlength="1000" placeholder="请输入说明" />
+    </view>
+    <button class="primary" bindtap="submit" loading="{{busy}}" disabled="{{busy}}">确认{{choice.label}}</button>
+    <button class="simple" bindtap="cancel">取消，返回详情</button>
+  </view>
+  <view wx:if="{{request}}" class="card">
+    <view class="title">操作记录</view><view wx:if="{{!events.length}}" class="sub">当前没有独立操作记录。</view>
+    <view wx:for="{{events}}" wx:key="key" class="item">
+      <view>{{item.kindText}}</view><view class="sub">{{item.actorText}} · {{item.at}}</view>
+      <view wx:if="{{item.fromDate||item.toDate}}" class="sub">{{item.fromDate||'未安排'}} → {{item.toDate||'未安排'}}</view>
+      <view wx:if="{{item.reason}}" class="wrap">{{item.reason}}</view>
+    </view>
+  </view>
+  <view class="actions"><button class="secondary" bindtap="contact">联系{{roleText==='业主'?'管家':'业主'}}</button><button class="simple" bindtap="list">全部服务请求</button></view>
+</view>

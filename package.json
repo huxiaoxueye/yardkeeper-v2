@@ -1,6 +1,6 @@
 {
   "name": "yardkeeper-v2",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "license": "MIT",
   "engines": {
@@ -12,6 +12,9 @@
     "test:qa": "node qa/check-v0.1.mjs",
     "test:miniapp": "node --test miniapp/tests/*.test.js",
     "test:ui": "node qa/check-miniapp-v0.1.mjs",
-    "test": "npm run test:backend && npm run test:miniapp && npm run test:qa && npm run test:ui"
+    "test": "npm run test:backend && npm run test:miniapp && npm run test:qa && npm run test:ui && npm run test:lifecycle && npm run test:migration && npm run test:lifecycle-ui",
+    "test:lifecycle": "node qa/check-v0.1.1.mjs",
+    "test:migration": "node qa/check-v0.1.1-migration.mjs",
+    "test:lifecycle-ui": "node qa/check-miniapp-v0.1.1.mjs"
   }
 }

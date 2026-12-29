@@ -3,7 +3,7 @@ const { contextOptions, roleLabel } = require('../../utils/state')
 const { rows } = require('../../utils/view')
 const { scanFromResult,scanRoute } = require('../../utils/scan')
 Page({
-  data:{ identityName:'', yardName:'', role:'', roleText:'', choices:[], choosing:false, noYards:false, loading:false, error:'', sections:[], requestCount:0, yardCount:0, signingOut:false },
+  data:{ identityName:'', yardName:'', role:'', roleText:'', choices:[], choosing:false, noYards:false, loading:false, error:'', sections:[], requestCount:0, yardCount:0, signingOut:false, hasManager:false,needsAssignmentCount:0 },
   onLoad(){ if(wx.hideShareMenu) wx.hideShareMenu() },
   onShow(){ this.refresh() },
   onHide(){ this._seq=(this._seq||0)+1;this.setData({sections:[],loading:false,requestCount:0}) },
@@ -13,13 +13,13 @@ Page({
     const session=getApp().session
     const s=session.snapshot()
     if (!s.token) { api.entry(); return }
-    this.setData({identityName:s.identity.name, yardName:s.context?s.context.yardName:'', role:s.context?s.context.role:'', roleText:roleLabel(s.context&&s.context.role), choices:contextOptions(s.yards), choosing:!s.context, noYards:s.yards.length===0, yardCount:s.yards.length, sections:[],requestCount:0,loading:!!s.context,error:''})
+    this.setData({identityName:s.identity.name, yardName:s.context?s.context.yardName:'', role:s.context?s.context.role:'', roleText:roleLabel(s.context&&s.context.role), choices:contextOptions(s.yards), choosing:!s.context, noYards:s.yards.length===0, yardCount:s.yards.length,hasManager:s.yards.some(y=>y.roles.includes('manager')), sections:[],requestCount:0,needsAssignmentCount:0,loading:!!s.context,error:''})
     try {
       const me=await api.request('/api/me',{scope:'identity',snapshot:s})
       if(this._seq!==seq)return
       const fresh=session.refreshYards(me.yards)
       const context=fresh.context
-      this.setData({choices:contextOptions(fresh.yards),yardCount:fresh.yards.length,noYards:fresh.yards.length===0,choosing:!context,role:context?context.role:'',roleText:roleLabel(context&&context.role),yardName:context?context.yardName:''})
+      this.setData({choices:contextOptions(fresh.yards),yardCount:fresh.yards.length,hasManager:fresh.yards.some(y=>y.roles.includes('manager')),noYards:fresh.yards.length===0,choosing:!context,role:context?context.role:'',roleText:roleLabel(context&&context.role),yardName:context?context.yardName:''})
       if(!context) { this.setData({loading:false}); return }
       const home=await api.request('/api/home',{snapshot:fresh})
       if(this._seq!==seq||!session.isCurrent(fresh)) return
@@ -31,7 +31,7 @@ Page({
         {key:'next',title:'下一次安排',empty:'暂无已登记的后续安排',items:rows(home.nextArrangements)}
       ]
       if(context.role==='manager') items.splice(2,0,{key:'todo',title:'本院今日工作',empty:'暂无已登记的今日工作',items:rows(home.todos)})
-      this.setData({sections:items,requestCount:Number(home.requestCount)||0,loading:false})
+      this.setData({sections:items,requestCount:Number(home.requestCount)||0,needsAssignmentCount:Number(home.needsAssignmentCount)||0,loading:false})
     }catch(e) {
       if(this._seq!==seq||e.stale)return
       if(e.status===401){session.reset();api.entry();return}
@@ -52,6 +52,8 @@ Page({
     },fail:()=>this.setData({error:'未能扫码，可从点位清单查看标签。'})})
   },
   requests(){api.navigate('/pages/requests/index')},
+  openRequest(e){const id=e.currentTarget.dataset.id,s=getApp().session.snapshot();if(s.context&&this.data.sections.some(section=>section.items.some(row=>row.requestId===id)))api.navigate('/pages/request-detail/index?yardId='+encodeURIComponent(s.context.yardId)+'&id='+encodeURIComponent(id))},
+  today(){if(this.data.hasManager)api.navigate('/pages/today/index')},
   points(){api.navigate('/pages/points/index')},
   arrange(){ api.navigate('/pages/request-edit/index') },
   contact(){api.navigate('/pages/contact/index')},
@@ -61,6 +63,6 @@ Page({
     const session=getApp().session,s=session.snapshot()
     let revoked=false
     try {const r=await api.request('/api/logout',{scope:'identity',method:'POST',snapshot:s});revoked=r.ok===true} catch(_) {}
-    if(session.isCurrent(s)){ session.reset();this.setData({sections:[],choices:[],identityName:'',yardName:'',role:'',requestCount:0,signingOut:false}); if(revoked)api.entry(); else wx.showModal({title:'本机已退出',content:'未能确认服务器会话已撤销。请检查网络后再次登录。',showCancel:false,complete:()=>api.entry()}) }
+    if(session.isCurrent(s)){ session.reset();this.setData({sections:[],choices:[],identityName:'',yardName:'',role:'',requestCount:0,signingOut:false,hasManager:false}); if(revoked)api.entry(); else wx.showModal({title:'本机已退出',content:'未能确认服务器会话已撤销。请检查网络后再次登录。',showCancel:false,complete:()=>api.entry()}) }
   }
 })

@@ -1,7 +1,14 @@
 {
   "pages": [
-    "pages/entry/index", "pages/home/index", "pages/scan/index",
-    "pages/points/index", "pages/requests/index", "pages/request-edit/index", "pages/contact/index"
+    "pages/entry/index",
+    "pages/home/index",
+    "pages/scan/index",
+    "pages/points/index",
+    "pages/requests/index",
+    "pages/request-edit/index",
+    "pages/contact/index",
+    "pages/today/index",
+    "pages/request-detail/index"
   ],
   "window": {
     "navigationBarTitleText": "院管家",
