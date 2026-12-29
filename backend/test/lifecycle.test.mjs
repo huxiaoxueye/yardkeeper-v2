@@ -162,3 +162,56 @@ test('active pending handoff must be accepted by designated manager despite form
   const got=await a.api('/api/handoffs/'+h.pendingHandoff.id+'/accept',a.dual,'manager','yard-a',{clientRequestId:'accepted-handoff',expectedVersion:h.version})
   assert.equal(got.status,200);assert.equal(got.b.request.assignedManagerId,'demo-dual')
 })
+
+test('request list and today read a fixed number of statements per populated yard',async t=>{
+  const a=await running(t)
+  await a.request()
+  await a.request(a.other,'yard-b')
+  const prepare=a.db.prepare.bind(a.db)
+  let count=0
+  a.db.prepare=sql=>{count++;return prepare(sql)}
+  async function counts(n){
+    const result=[]
+    for(const [path,login,role] of [['/api/requests',a.owner,'owner'],['/api/home',a.owner,'owner'],['/api/today',a.manager,'manager']]){
+      count=0
+      const {status,b}=await a.api(path,login,role,'yard-a')
+      assert.equal(status,200)
+      result.push(count)
+      if(b.requests){assert.equal(b.requests.length,n);assert.ok(b.requests.every(r=>r.yardId==='yard-a'))}
+      if(path==='/api/home')assert.equal(b.requestCount,n)
+      if(path==='/api/today')assert.equal(b.items.length,n+1)
+    }
+    return result
+  }
+  const first=await counts(1)
+  for(let i=0;i<12;i++)assert.equal((await a.request()).status,201)
+  assert.deepEqual(await counts(13),first)
+})
+test('batched roles match detail through pending transfer, dual-role creator and yard-specific revocation',async t=>{
+  const a=await running(t)
+  const r=(await a.request()).b.request
+  const self=(await a.request(a.dual)).b.request
+  const other=(await a.request(a.other,'yard-b')).b.request
+  const transfer=(await a.command(r,'handoff',a.manager,'manager',{toManagerId:'demo-dual'})).b.request
+  async function check(who,role,yard,ids){
+    const {status,b}=await a.api('/api/requests',who,role,yard)
+    assert.equal(status,200)
+    assert.deepEqual(new Set(b.requests.map(x=>x.id)),new Set(ids))
+    for(const row of b.requests){
+      const detail=await a.api('/api/requests/'+row.id,who,role,yard)
+      assert.equal(detail.status,200)
+      assert.deepEqual(row,detail.b.request)
+    }
+    return b.requests
+  }
+  const list=await check(a.manager,'manager','yard-a',[r.id,self.id])
+  assert.equal(list.find(x=>x.id===r.id).pendingHandoff.id,transfer.pendingHandoff.id)
+  assert.ok(!list.find(x=>x.id===self.id).allowedActions.includes('handoff'))
+  assert.ok((await check(a.dual,'manager','yard-a',[r.id,self.id])).find(x=>x.id===r.id).allowedActions.includes('accept-handoff'))
+  a.db.prepare("UPDATE memberships SET active=0 WHERE identity_id='demo-manager' AND yard_id='yard-a'").run()
+  assert.equal((await a.api('/api/requests',a.manager,'manager','yard-a')).status,403)
+  const ownerRows=await check(a.owner,'owner','yard-a',[r.id,self.id])
+  assert.ok(ownerRows.every(x=>x.needsAssignment&&x.assignedManagerName===r.assignedManagerName))
+  assert.equal((await check(a.manager,'manager','yard-b',[other.id]))[0].assignedManagerActive,true)
+  assert.deepEqual((await a.api('/api/today',a.manager,'manager')).b.items.map(x=>x.id),[other.id])
+})

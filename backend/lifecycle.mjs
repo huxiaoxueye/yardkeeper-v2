@@ -10,12 +10,27 @@ function activeManager(db,yardId,id) {
   return id?managerCandidates(db,yardId).find(m=>m.id===id)??null:null
 }
 function pendingHandoff(db,yardId,id){return db.prepare(`SELECT h.*, i.name to_name FROM request_handoffs h JOIN identities i ON i.id=h.to_manager_id WHERE h.yard_id=? AND h.request_id=? AND h.status='pending'`).get(yardId,id)}
-function identityName(db,id){return id?db.prepare('SELECT name FROM identities WHERE id=?').get(id)?.name??null:null}
+// Scope this snapshot to one yard and one synchronous list read. Commands and
+// detail views still consult current membership and assignment independently.
+function requestViews(db,c,openOnly=false){
+  const yard=c.yard.id
+  const filter=openOnly?" AND r.status IN ('awaiting-reply','accepted','reschedule-proposed')":" ORDER BY r.created_at DESC,r.id DESC"
+  const rows=db.prepare('SELECT r.*,i.name AS assigned_name FROM requests r LEFT JOIN identities i ON i.id=r.assigned_manager_id WHERE r.yard_id=?'+filter).all(yard)
+  if(!rows.length)return []
+  const managers=managerCandidates(db,yard)
+  const pending=db.prepare(`SELECT h.*,i.name to_name FROM request_handoffs h JOIN identities i ON i.id=h.to_manager_id
+    WHERE h.yard_id=? AND h.status='pending'`).all(yard)
+  const byRequest=new Map(pending.map(h=>[h.request_id,h]))
+  return rows.map(row=>presentRequest(row,c,byRequest.get(row.id),managers,row.assigned_name))
+}
 export function rowView(db,row,c) {
-  const handoff=pendingHandoff(db,row.yard_id,row.id)
+  const name=row.assigned_manager_id?db.prepare('SELECT name FROM identities WHERE id=?').get(row.assigned_manager_id)?.name??null:null
+  return presentRequest(row,c,pendingHandoff(db,row.yard_id,row.id),managerCandidates(db,row.yard_id),name)
+}
+function presentRequest(row,c,handoff,managers,assignedName){
   const assigned=row.assigned_manager_id
-  const handoffActive=!!activeManager(db,row.yard_id,handoff?.to_manager_id)
-  const managerActive=!!activeManager(db,row.yard_id,assigned)
+  const handoffActive=!!handoff&&managers.some(m=>m.id===handoff.to_manager_id)
+  const managerActive=managers.some(m=>m.id===assigned)
   const allowedActions=[]
   if(c.role==='owner'&&row.created_by===c.i.id) {
     if(row.status==='awaiting-reply'||(row.status==='reschedule-proposed'&&!row.scheduled_date))allowedActions.push('withdraw')
@@ -24,7 +39,7 @@ export function rowView(db,row,c) {
   if(c.role==='manager'&&row.created_by!==c.i.id) {
     if(assigned===c.i.id&&managerActive) {
       if(['awaiting-reply','accepted'].includes(row.status))allowedActions.push('reply')
-      if(openStates.has(row.status)&&!handoffActive&&managerCandidates(db,row.yard_id,row.created_by).some(m=>m.id!==assigned))allowedActions.push('handoff')
+      if(openStates.has(row.status)&&!handoffActive&&managers.some(m=>m.id!==row.created_by&&m.id!==assigned))allowedActions.push('handoff')
     }
     if(openStates.has(row.status)&&!managerActive&&!handoffActive)allowedActions.push('claim-assignment')
     if(handoff?.to_manager_id===c.i.id && assigned===handoff.from_manager_id && openStates.has(row.status)) allowedActions.push('accept-handoff')
@@ -32,7 +47,7 @@ export function rowView(db,row,c) {
   return {
     id:row.id,yardId:row.yard_id,title:row.title,description:row.description,pointId:row.point_id,status:row.status,createdAt:row.created_at,
     createdBy:row.created_by,authorization:false,desiredDate:row.desired_date,
-    version:row.version,assignedManagerId:assigned,assignedManagerName:identityName(db,assigned),assignedManagerActive:managerActive,
+    version:row.version,assignedManagerId:assigned,assignedManagerName:assignedName,assignedManagerActive:managerActive,
     needsAssignment:!managerActive&&openStates.has(row.status),replyDueAt:row.reply_due_at,scheduledDate:row.scheduled_date,proposalDate:row.proposal_date,
     replyText:row.reply_text,updatedAt:row.updated_at,
     overdue:dueStates.has(row.status)&&!!row.reply_due_at&&row.reply_due_at<now(),
@@ -41,7 +56,7 @@ export function rowView(db,row,c) {
     allowedActions
   }
 }
-export function listRequests(db,c){return db.prepare('SELECT * FROM requests WHERE yard_id=? ORDER BY created_at DESC,id DESC').all(c.yard.id).map(r=>rowView(db,r,c))}
+export function listRequests(db,c){return requestViews(db,c)}
 function events(db,c,id) {
   return db.prepare('SELECT * FROM request_events WHERE yard_id=? AND request_id=? ORDER BY next_version').all(c.yard.id,id)
     .map(e=>({kind:e.event_kind,actorId:e.actor_id,role:e.role,at:e.at,prevVersion:e.prev_version,nextVersion:e.next_version,reason:e.reason,fromDate:e.from_date,toDate:e.to_date}))
@@ -244,14 +259,12 @@ export function today(db,identity,memberships,fail) {
   const items=[]
   for(const y of ys) {
     const c={i:identity,role:'manager',yard:{id:y.yard_id,name:y.name}}
-    const rows=db.prepare("SELECT * FROM requests WHERE yard_id=? AND status IN ('awaiting-reply','accepted','reschedule-proposed')").all(y.yard_id)
-    for(const row of rows) {
-      const request=rowView(db,row,c)
+    for(const request of requestViews(db,c,true)) {
       const incoming=request.pendingHandoff?.toManagerId===identity.id&&request.allowedActions.includes('accept-handoff')
-      const mine=row.assigned_manager_id===identity.id
-      const needsReview=request.needsAssignment&&row.created_by!==identity.id
+      const mine=request.assignedManagerId===identity.id
+      const needsReview=request.needsAssignment&&request.createdBy!==identity.id
       if(!mine&&!incoming&&!needsReview)continue
-      const category=incoming?'accept-handoff':needsReview?'needs-assignment':({ 'awaiting-reply':'needs-reply','reschedule-proposed':'waiting-owner','accepted':'scheduled' })[row.status]
+      const category=incoming?'accept-handoff':needsReview?'needs-assignment':({ 'awaiting-reply':'needs-reply','reschedule-proposed':'waiting-owner','accepted':'scheduled' })[request.status]
       const nextAction=({ 'needs-reply':'回复业主请求','waiting-owner':'等待业主确认改期','scheduled':'查看已确认的沟通安排（不是开工授权）','accept-handoff':'核对并接受转交','needs-assignment':'责任管家未分配或资格变化，请联系核对' })[category]
       items.push({...request,yard:c.yard,category,nextAction})
     }
