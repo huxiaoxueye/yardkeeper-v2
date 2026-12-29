@@ -1,0 +1,29 @@
+<view class="screen">
+  <view wx:if="{{loading}}" class="card">正在核对标签与访问权限…</view>
+  <view wx:if="{{mismatch}}" class="card warning">
+    <view class="title">位置不符</view><view>已停止本次操作，不会向这个位置登记请求或记录。请联系管家核对实物标签。</view>
+    <button class="primary" bindtap="finish">返回后重新扫码</button>
+  </view>
+  <view wx:if="{{error}}" class="error">{{error}}<button class="simple" bindtap="load">再次核对</button></view>
+  <view wx:if="{{result.visibility==='public'}}" class="card tinted">
+    <view class="eyebrow">欢迎来访 · 公开介绍</view><view class="headline">{{result.title}}</view>
+    <view class="wrap">{{result.summary}}</view>
+    <view class="info">这里只展示业主已经公开的介绍，不提供私人档案。</view>
+  </view>
+  <view wx:if="{{result.visibility==='select-context'}}" class="card">
+    <view class="title">已扫到 {{result.yard.name}}</view>
+    <view class="sub">请明确选择本次身份后查看。系统不会自动切换身份或产生记录。</view>
+    <button wx:for="{{choices}}" wx:key="role" data-role="{{item.role}}" class="secondary" bindtap="select">以{{item.title}}身份查看</button>
+  </view>
+  <view wx:if="{{result.visibility==='private'}}" class="card">
+    <view class="eyebrow">{{result.yard.name}} · {{roleText}}</view>
+    <view class="headline">{{result.point ? result.point.name : result.yard.name}}</view>
+    <view wx:if="{{result.point}}" class="sub">{{result.point.type}} · 当前状态：{{result.point.status || '未记录'}}</view>
+    <view class="info">扫码仅定位对象，不会自动签到或完成任务。请先核对位置。</view>
+    <button wx:if="{{role==='owner'}}" class="primary" bindtap="request">请管家处理</button>
+    <button class="secondary" bindtap="viewHome">看本院全局</button>
+    <button class="simple" bindtap="mismatch">位置不符</button>
+  </view>
+  <button wx:if="{{canLogin && !mismatch && !loading}}" class="secondary" bindtap="login">已有绑定身份？登录后返回</button>
+  <button class="simple" bindtap="finish">返回{{loggedIn?'我的院落':'欢迎页'}}</button>
+</view>

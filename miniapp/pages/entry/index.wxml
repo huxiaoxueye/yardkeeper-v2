@@ -1,0 +1,24 @@
+<view class="screen">
+  <view class="eyebrow">院落委托管理</view>
+  <view class="headline">您好，欢迎来到院管家</view>
+  <view class="muted">看院况、安排服务、扫码查看院落或点位。</view>
+  <view class="card tinted">
+    <view class="title">扫码进入院落</view>
+    <view class="sub">来访者无需登记。只能查看业主已公开的内容。</view>
+    <button class="primary" bindtap="scan">扫一扫</button>
+    <view class="field"><input value="{{code}}" placeholder="输入标签短号" bindinput="codeInput" maxlength="128" /></view>
+    <button class="simple" bindtap="openCode">按短号查看</button>
+  </view>
+  <view wx:if="{{loading}}" class="info">正在核对登录环境…</view>
+  <view wx:if="{{error}}" class="error">{{error}} <button class="simple" bindtap="load">重新连接</button></view>
+  <view wx:if="{{demo}}" class="card">
+    <view class="pill">开发演示 · 合成数据</view>
+    <view class="title">选择演示身份</view>
+    <view class="sub">此处仅用于开发预览，不是微信身份认证，不能用于实际院落服务。</view>
+    <button wx:for="{{identities}}" wx:key="id" class="secondary" data-id="{{item.id}}" bindtap="signIn" disabled="{{submitting}}">{{item.name}}</button>
+  </view>
+  <view wx:elif="{{!loading}}" class="card">
+    <view class="title">正式身份绑定</view>
+    <view class="sub">当前版本尚未完成微信身份绑定与邀请联调，不接受真实账号登录。</view>
+  </view>
+</view>

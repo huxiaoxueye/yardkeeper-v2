@@ -1,0 +1,15 @@
+{
+  "pages": [
+    "pages/entry/index", "pages/home/index", "pages/scan/index",
+    "pages/points/index", "pages/requests/index", "pages/request-edit/index", "pages/contact/index"
+  ],
+  "window": {
+    "navigationBarTitleText": "院管家",
+    "navigationBarTextStyle": "black",
+    "navigationBarBackgroundColor": "#F4F7F3",
+    "backgroundColor": "#F4F7F3",
+    "enablePullDownRefresh": false
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

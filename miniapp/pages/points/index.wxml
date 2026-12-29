@@ -1,0 +1,10 @@
+<view class="screen">
+  <view class="eyebrow">本院点位</view><view class="headline">{{yardName}}</view>
+  <view wx:if="{{loading}}" class="info">正在加载点位…</view>
+  <view wx:if="{{error}}" class="error">{{error}}<button class="simple" bindtap="load">重试</button></view>
+  <view wx:if="{{!loading && !error && !points.length}}" class="card">本院尚未配置点位。</view>
+  <view wx:for="{{points}}" wx:key="id" class="card">
+    <view class="title">{{item.name}}</view><view class="sub">{{item.type}} · {{item.statusText}}</view>
+    <button data-id="{{item.id}}" class="secondary" bindtap="select">查看点位</button>
+  </view>
+</view>

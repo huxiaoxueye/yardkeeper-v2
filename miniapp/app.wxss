@@ -1,0 +1,32 @@
+page { background:#F4F7F3; color:#17342C; font-size:30rpx; line-height:1.6; min-height:100%; }
+.screen { padding:28rpx 28rpx calc(32rpx + env(safe-area-inset-bottom)); box-sizing:border-box; }
+.eyebrow { font-size:26rpx; color:#547166; letter-spacing:2rpx; }
+h1, .headline { font-size:46rpx; font-weight:700; line-height:1.3; margin:10rpx 0 12rpx; }
+h2,.title { font-weight:700; font-size:34rpx; line-height:1.4; }
+.sub,.muted { font-size:26rpx; color:#526B60; }
+.card { background:#fff; border-radius:26rpx; padding:26rpx; margin:22rpx 0; border:1px solid #E1EAE4; box-sizing:border-box; }
+.card.tinted { background:#E4EEE5; border-color:#D4E5D6; }
+.card.warning { border-left:8rpx solid #BA5C35; }
+.card.risk { border-left:8rpx solid #9E431E; }
+.label { font-size:24rpx; color:#547166; font-weight:600; }
+.row { display:flex; align-items:center; justify-content:space-between; gap:16rpx; }
+.stack { display:flex; flex-direction:column; gap:14rpx; }
+.actions { display:flex; gap:16rpx; flex-wrap:wrap; margin:22rpx 0; }
+.actions button { flex:1; min-width:180rpx; margin:0; }
+button.primary, button.secondary, button.simple { min-height:88rpx; display:flex; align-items:center; justify-content:center; font-size:30rpx; font-weight:600; border-radius:18rpx; padding:12rpx 18rpx; line-height:1.4; margin:14rpx 0; }
+button.primary { background:#215D45; color:#fff; }
+button.secondary { background:#E4EEE5; color:#16462F; }
+button.simple { background:#fff; color:#215D45; border:2rpx solid #D0DDD5; }
+button[disabled] { opacity:.65; }
+button::after { border:none; }
+.field { margin:18rpx 0 28rpx; }
+.field .label { display:block; margin-bottom:10rpx; font-size:30rpx; color:#17342C; }
+input, textarea { box-sizing:border-box; width:100%; background:#F6F8F6; border:2rpx solid #CDDDD1; padding:20rpx; border-radius:16rpx; font-size:32rpx; min-height:92rpx; }
+textarea { min-height:200rpx; }
+.item { padding:22rpx 0; border-bottom:1px solid #E7ECE8; }
+.item:last-child { border-bottom:0; padding-bottom:0; }
+.error { background:#FFF1E8; border:1px solid #F2D4C1; color:#863E21; padding:20rpx; border-radius:16rpx; margin:20rpx 0; overflow-wrap:anywhere; }
+.info { color:#526B60; padding:16rpx 0; }
+.pill { color:#20563F; background:#E3EEE5; border-radius:40rpx; padding:6rpx 18rpx; font-size:24rpx; }
+.section-label { font-size:28rpx; font-weight:700; color:#35564A; margin-top:28rpx; }
+.wrap { overflow-wrap:anywhere; }

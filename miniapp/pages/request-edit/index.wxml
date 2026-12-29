@@ -1,0 +1,22 @@
+<view class="screen">
+  <view class="eyebrow">{{yardName}}</view><view class="headline">安排管家</view>
+  <view wx:if="{{checking}}" class="card">正在核对当前院落和位置…</view>
+  <view wx:if="{{error}}" class="error">{{error}}</view>
+  <view wx:if="{{receipt}}" class="card tinted">
+    <view class="title">已收到服务请求回执</view>
+    <view>记录编号：{{receipt.id}}</view><view>{{receipt.title}}</view>
+    <view class="sub">请求已登记，等待管家回复。没有自动批准费用，也不会自动扣款。</view>
+    <button class="primary" bindtap="history">查看请求记录</button>
+  </view>
+  <block wx:elif="{{!checking && !blocked}}">
+    <view wx:if="{{pointName}}" class="card tinted"><view class="label">已确认位置</view><view class="title">{{pointName}}</view></view>
+    <view class="card">
+      <view class="field"><view class="label">希望管家做什么</view><input value="{{title}}" maxlength="80" placeholder="例如：到访前清洁" disabled="{{pending||busy}}" data-field="title" bindinput="edit"/></view>
+      <view class="field"><view class="label">补充说明（选填）</view><textarea value="{{description}}" maxlength="1000" auto-height="{{false}}" placeholder="说明希望处理的问题" disabled="{{pending||busy}}" data-field="description" bindinput="edit"/></view>
+      <view class="field"><view class="label">希望完成日期（选填）</view><picker mode="date" value="{{desiredDate}}" bindchange="date" disabled="{{pending||busy}}"><view class="card">{{desiredDate || '选择日期'}}</view></picker><button wx:if="{{desiredDate&&!pending}}" class="simple" bindtap="clearDate">清除日期</button></view>
+    </view>
+    <view class="sub">提交会产生可追踪的服务请求。超出委托范围或费用上限的事项需另行审批。</view>
+    <button class="primary" disabled="{{busy}}" loading="{{busy}}" bindtap="submit">{{pending?'按原编号重试':'发给管家'}}</button>
+    <view wx:if="{{pending}}" class="info">当前尚未收到可核实回执，重试会沿用同一个提交编号。</view>
+  </block>
+</view>

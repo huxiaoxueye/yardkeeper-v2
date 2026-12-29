@@ -1,0 +1,66 @@
+const api = require('../../utils/api')
+const { contextOptions, roleLabel } = require('../../utils/state')
+const { rows } = require('../../utils/view')
+const { scanFromResult,scanRoute } = require('../../utils/scan')
+Page({
+  data:{ identityName:'', yardName:'', role:'', roleText:'', choices:[], choosing:false, noYards:false, loading:false, error:'', sections:[], requestCount:0, yardCount:0, signingOut:false },
+  onLoad(){ if(wx.hideShareMenu) wx.hideShareMenu() },
+  onShow(){ this.refresh() },
+  onHide(){ this._seq=(this._seq||0)+1;this.setData({sections:[],loading:false,requestCount:0}) },
+  onPullDownRefresh(){ this.refresh().finally(()=>wx.stopPullDownRefresh()) },
+  async refresh() {
+    const seq=(this._seq||0)+1;this._seq=seq
+    const session=getApp().session
+    const s=session.snapshot()
+    if (!s.token) { api.entry(); return }
+    this.setData({identityName:s.identity.name, yardName:s.context?s.context.yardName:'', role:s.context?s.context.role:'', roleText:roleLabel(s.context&&s.context.role), choices:contextOptions(s.yards), choosing:!s.context, noYards:s.yards.length===0, yardCount:s.yards.length, sections:[],requestCount:0,loading:!!s.context,error:''})
+    try {
+      const me=await api.request('/api/me',{scope:'identity',snapshot:s})
+      if(this._seq!==seq)return
+      const fresh=session.refreshYards(me.yards)
+      const context=fresh.context
+      this.setData({choices:contextOptions(fresh.yards),yardCount:fresh.yards.length,noYards:fresh.yards.length===0,choosing:!context,role:context?context.role:'',roleText:roleLabel(context&&context.role),yardName:context?context.yardName:''})
+      if(!context) { this.setData({loading:false}); return }
+      const home=await api.request('/api/home',{snapshot:fresh})
+      if(this._seq!==seq||!session.isCurrent(fresh)) return
+      if(!home.yard || home.yard.id!==context.yardId || home.role!==context.role) throw Error('当前院落或身份与返回结果不符')
+      const items=[
+        {key:'risk',title:'紧急风险',empty:'暂无已登记的紧急风险',items:rows(home.risks)},
+        {key:'pending',title:context.role==='owner'?'待您决定':'待处理 / 待回复',empty:'当前没有待决定事项，不代表院况全部正常',items:rows(home.pending)},
+        {key:'recent',title:'最近服务结果',empty:'暂无已登记的服务结果，不视为正常',items:rows(home.recentResults)},
+        {key:'next',title:'下一次安排',empty:'暂无已登记的后续安排',items:rows(home.nextArrangements)}
+      ]
+      if(context.role==='manager') items.splice(2,0,{key:'todo',title:'本院今日工作',empty:'暂无已登记的今日工作',items:rows(home.todos)})
+      this.setData({sections:items,requestCount:Number(home.requestCount)||0,loading:false})
+    }catch(e) {
+      if(this._seq!==seq||e.stale)return
+      if(e.status===401){session.reset();api.entry();return}
+      this.setData({sections:[],requestCount:0,loading:false,error:api.issueText(e)})
+    }
+  },
+  choose(){ this.setData({choosing:!this.data.choosing}) },
+  select(e){
+    const d=e.currentTarget.dataset, session=getApp().session
+    try { session.select(d.yard,d.role); this.refresh() }
+    catch(err){this.setData({error:api.issueText(err)})}
+  },
+  scan(){
+    wx.scanCode({onlyFromCamera:true,success:res=>{
+      const code=scanFromResult(res)
+      if(code)api.navigate(scanRoute(code))
+      else this.setData({error:'这不是本系统可识别的点位码'})
+    },fail:()=>this.setData({error:'未能扫码，可从点位清单查看标签。'})})
+  },
+  requests(){api.navigate('/pages/requests/index')},
+  points(){api.navigate('/pages/points/index')},
+  arrange(){ api.navigate('/pages/request-edit/index') },
+  contact(){api.navigate('/pages/contact/index')},
+  async logout(){
+    if(this.data.signingOut)return
+    this.setData({signingOut:true})
+    const session=getApp().session,s=session.snapshot()
+    let revoked=false
+    try {const r=await api.request('/api/logout',{scope:'identity',method:'POST',snapshot:s});revoked=r.ok===true} catch(_) {}
+    if(session.isCurrent(s)){ session.reset();this.setData({sections:[],choices:[],identityName:'',yardName:'',role:'',requestCount:0,signingOut:false}); if(revoked)api.entry(); else wx.showModal({title:'本机已退出',content:'未能确认服务器会话已撤销。请检查网络后再次登录。',showCancel:false,complete:()=>api.entry()}) }
+  }
+})

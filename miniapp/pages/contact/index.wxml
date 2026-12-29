@@ -1,0 +1,13 @@
+<view class="screen">
+  <view class="eyebrow">{{yardName}}</view><view class="headline">{{role==='manager'?'联系业主':'联系管家'}}</view>
+  <view class="muted">留言只用于沟通，不是服务请求、费用批准或验收。</view>
+  <view class="card">
+    <view class="field"><view class="label">留言</view><textarea value="{{body}}" bindinput="edit" maxlength="1000" placeholder="您想说些什么" disabled="{{pending||busy}}" /></view>
+    <button class="primary" bindtap="send" loading="{{busy}}" disabled="{{busy}}">{{pending?'按原编号重试':'发送留言'}}</button>
+    <view wx:if="{{receipt}}" class="info">{{receipt}}</view>
+  </view>
+  <view wx:if="{{error}}" class="error">{{error}}<button class="simple" bindtap="load">刷新记录</button></view>
+  <view wx:if="{{loading}}" class="info">正在查看服务端记录…</view>
+  <view wx:if="{{!loading && !error && !messages.length}}" class="card">暂无留言。</view>
+  <view wx:for="{{messages}}" wx:key="id" class="card"><view class="wrap">{{item.body}}</view><view class="sub">{{item.createdBy}} · {{item.createdAt}}</view></view>
+</view>
