@@ -68,6 +68,8 @@ const uploadBody=(p,d,fields={})=>({pointId:p.id,draftId:d.id,mimeType:'image/pn
 const upload=(y,p,d,fields={},c=y.manager)=>post('/api/attachments',c,uploadBody(p,d,fields))
 const bodyFor=(p,d,fields={})=>({pointId:p.id,draftId:d.id,observedAt:now(),attachmentIds:[],...fields})
 const observe=(y,p,d,fields={},c=y.manager)=>post('/api/observations',c,bodyFor(p,d,fields))
+const route='/api/inspection-progress'
+const progress=async(c,date)=>ok(await get(route+(date?'?date='+date:''),c),200)
 const taskState=async(y,t,state)=>assert.equal((await currentTask(y,t.id)).state,state)
 try{
  await run('S4-B01','独立两院实际激活；按真实合同配置并生成任务，尚无事实、附件和问题',async()=>{
@@ -143,6 +145,12 @@ try{
   const d=await draft(a,pm);manualObs=ok(await observe(a,pm,d,{result:'normal'})).observation
   assert.equal(manualObs.matching,'needs-selection');assert.equal(manualObs.taskId,null);assert.deepEqual(new Set(manualObs.candidates),new Set([tm1.id,tm2.id]))
   await taskState(a,tm1,'scheduled');await taskState(a,tm2,'scheduled')
+  await run('IP01','同点两个真实候选保留两项待核，不自动算正常',async()=>{
+   const r=await progress(a.manager)
+   assert.deepEqual(new Set(r.items.filter(t=>t.status==='ambiguous').map(t=>t.id)),new Set([tm1.id,tm2.id]))
+   assert.equal(r.unlinked.find(o=>o.id===manualObs.id).kind,'ambiguous')
+   assert.equal(r.counts.reviewedNormal,1)
+  })
   deny(await post('/api/observations/'+manualObs.id+'/link',a.manager,{taskId:tn.id,expectedVersion:manualObs.version}),409)
   manualObs=ok(await post('/api/observations/'+manualObs.id+'/link',a.manager,{taskId:tm1.id,expectedVersion:manualObs.version,reason:'QA 选择一项'})).observation
   assert.equal(manualObs.matching,'manually-linked');assert.equal(manualObs.taskId,tm1.id)
@@ -154,6 +162,12 @@ try{
   deny(await post('/api/tasks/'+tm1.id+'/review',a.manager,{expectedVersion:task.version,decision:'return'}),400)
   task=ok(await post('/api/tasks/'+tm1.id+'/review',a.manager,{expectedVersion:task.version,decision:'return',reason:'QA 复核待补'})).occurrence
   assert.ok(['scheduled','in-progress'].includes(task.state));assert.equal(task.originSlot,tm1.originSlot)
+  await run('IP02','退回解除旧关联，不把原观察当成新记录',async()=>{
+   const r=await progress(a.manager)
+   const t=r.items.find(t=>t.id===tm1.id)
+   assert.equal(t.status,'in-progress');assert.equal(t.observation,null)
+   assert.equal(r.unlinked.find(o=>o.id===manualObs.id).kind,'returned')
+  })
   const old=ok(await get('/api/observations/'+manualObs.id,a.manager)).observation;assert.equal(old.status,'active')
   const d=await draft(a,pm),fresh=ok(await observe(a,pm,d,{result:'normal',serviceCode:'one'})).observation
   assert.equal(fresh.taskId,tm1.id);assert.notEqual(fresh.id,manualObs.id)
@@ -279,6 +293,145 @@ try{
   finally{db.prepare("UPDATE memberships SET active=1 WHERE yard_id=? AND identity_id=? AND role='manager'").run(a.id,manager.identity.id)}
   deny(await get('/api/attachments/'+photo.id,b.manager));deny(await get('/api/observations?pointId='+pa.id,b.manager),404)
   assert.equal(count('inspection_observations',b.id),0);assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[])
+ })
+ await run('IP03','按任务真实关联读取未检、未知时间、纠正后重开、临时异常及跨日补录，不改任何表或原件',async()=>{
+  const snapshot=()=>db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all()
+   .map(({name})=>[name,sha(JSON.stringify(db.prepare('SELECT * FROM "'+name+'"').all()))])
+  const before=snapshot()
+  const m=await progress(a.manager),o=await progress(a.owner)
+  assert.equal(o.items.length,4);assert.equal(o.counts.reviewedNormal,1)
+  assert.ok(o.items.every(t=>!t.canOpen))
+  const row=t=>m.items.find(x=>x.id===t.id)
+  assert.equal(row(tn).status,'not-inspected');assert.equal(row(tn).observation.recheckDate,day(2))
+  assert.equal(row(ta).status,'in-progress');assert.equal(row(ta).observation,null)
+  assert.equal(row(tm2).status,'review-pending');assert.equal(row(tm2).observation.observedAt,null)
+  assert.equal(row(tm1).status,'reviewed');assert.notEqual(row(tm1).observation.id,manualObs.id)
+  assert.ok(m.unlinked.some(z=>z.kind==='temporary'&&z.result==='abnormal'))
+  assert.ok(m.unlinked.some(z=>z.kind==='returned'&&z.id===manualObs.id))
+  assert.ok(!JSON.stringify(m).includes(observation.id))
+  const back=await progress(a.owner,day(-2))
+  assert.equal(back.items.length,1);assert.equal(back.items[0].observation.businessDate,day(-2));assert.equal(back.items[0].overdue,true)
+  assert.deepEqual((await progress(b.manager)).items,[]);assert.deepEqual((await progress(b.owner)).unlinked,[])
+  assert.deepEqual(await progress(a.manager),m)
+  assert.deepEqual(ok(await get('/api/attachments/'+photo.id+'/original',a.owner,{binary:true})),bytes)
+  for(const q of ['?date=2031-02-29','?date=','?date='+day()+'&date='+day(),'??','?yardId='+b.id])deny(await get(route+q,a.manager),400)
+  deny(await post(route,a.manager),405);deny(await get(route,{}),401);deny(await get(route,ctx(other,a.id,'owner')),403)
+  assert.deepEqual(snapshot(),before)
+ })
+ await run('IP04','同院两人不同任务与替补隔离，异常复核不计正常，暂停取消和失权',async()=>{
+  const y=await created('QA 清单多执行人',owner)
+  const [first,second,third]=await build(y,[['甲点','A1',['alpha']],['乙点','B1',['beta']],['丙点','C1',['gamma']]])
+  db.prepare("INSERT INTO memberships(identity_id,yard_id,role) VALUES(?,?,'manager')").run(dual.identity.id,y.id)
+  const executor=ctx(dual,y.id,'manager')
+  const add=async(p,assigneeId,backupId)=>plan(y,ok(await post('/api/configs',y.manager,{pointId:p.id,serviceCode:p.services[0],frequency:'weekly',photoRule:'required-on-abnormal',problemOptions:['QA 损坏'],assigneeId,backupId,enabled:true})).config)
+  const one=await add(first,manager.identity.id),two=await add(second,dual.identity.id),three=await add(third,manager.identity.id,dual.identity.id)
+  const d=await draft(y,first),pic=ok(await upload(y,first,d)).receipt
+  const obs=ok(await observe(y,first,d,{result:'abnormal',serviceCode:'alpha',problemOption:'QA 损坏',note:'合成异常',attachmentIds:[pic.id]})).observation
+  assert.equal(obs.taskId,one.id)
+  const peer=await progress(executor)
+  assert.equal(peer.items.length,2);assert.ok(!JSON.stringify(peer).includes(first.id))
+  assert.equal(peer.items.find(t=>t.id===two.id).canOpen,true)
+  const backup=peer.items.find(t=>t.id===three.id);assert.equal(backup.assignment,'backup');assert.equal(backup.canOpen,false)
+  const secondDraft=await draft(y,second,'manual',undefined,executor)
+  const record=ok(await observe(y,second,secondDraft,{serviceCode:'beta',result:'normal'},executor)).observation
+  assert.equal(record.taskId,two.id)
+  const m=await progress(y.manager)
+  assert.equal(m.items.find(t=>t.id===two.id).observation.id,record.id)
+  assert.equal(m.items.find(t=>t.id===two.id).canOpen,true)
+  assert.equal((await progress(executor)).items.find(t=>t.id===two.id).canOpen,false)
+  ok(await post('/api/tasks/'+one.id+'/review',y.manager,{expectedVersion:(await currentTask(y,one.id)).version,decision:'review'}))
+  const read=await progress(y.owner),reviewed=read.items.find(t=>t.id===one.id)
+  assert.equal(reviewed.status,'reviewed');assert.equal(reviewed.observation.result,'abnormal');assert.equal(read.counts.reviewedNormal,0)
+  // Only the isolated fixture supplies states that have no direct single-task write route.
+  for(const state of ['paused','cancelled']){
+   db.prepare('UPDATE task_occurrences SET state=? WHERE yard_id=? AND id=?').run(state,y.id,three.id)
+   const after=(await progress(y.manager)).items.find(t=>t.id===three.id)
+   assert.equal(after.status,state);assert.equal(after.canOpen,false)
+  }
+  db.prepare('UPDATE memberships SET active=0 WHERE yard_id=? AND identity_id=?').run(y.id,dual.identity.id)
+  deny(await get(route,executor),403)
+  assert.equal((await progress(y.manager)).items.find(t=>t.id===two.id).qualificationCheck,true)
+ })
+ await run('IP-QA01','已复核任务其必需原件后被独立退回时，不再宣传为正常且已复核',async()=>{
+  const y=await created('QA 后退照片',owner)
+  const [p]=await build(y,[['照片点','A1',['photo-check']]])
+  const t=await plan(y,await config(y,p,'photo-check','always'))
+  const d=await draft(y,p),pic=ok(await upload(y,p,d)).receipt
+  const rec=ok(await observe(y,p,d,{result:'normal',serviceCode:'photo-check',attachmentIds:[pic.id]})).observation
+  assert.equal(rec.taskId,t.id)
+  ok(await post('/api/tasks/'+t.id+'/review',y.manager,{expectedVersion:(await currentTask(y,t.id)).version,decision:'review'}))
+  assert.equal((await progress(y.owner)).counts.reviewedNormal,1)
+  ok(await post('/api/attachments/'+pic.id+'/review',y.manager,{decision:'rejected',reason:'原件不合格须待补'}))
+  const state=ok(await get('/api/attachments/'+pic.id,y.owner)).attachment.state
+  const after=await progress(y.owner)
+  assert.equal(state,'rejected');assert.equal((await currentTask(y,t.id)).state,'reviewed')
+  assert.equal(after.counts.reviewedNormal,0,'必需证据已退回，但新巡查进度仍展示正常且已复核: '+JSON.stringify(after.items[0]))
+ })
+ await run('IP-QA02','同一合成账号本院业主与非指定管家角色区别，跨院和撤权后不复用',async()=>{
+  const y=await created('QA 双角色巡查',owner)
+  const [p,q]=await build(y,[['甲点','A1',['alpha']],['乙点','B1',['beta']]])
+  db.prepare("INSERT INTO memberships(identity_id,yard_id,role) VALUES(?,?,'manager'),(?,?,'owner')").run(dual.identity.id,y.id,dual.identity.id,y.id)
+  const dM=ctx(dual,y.id,'manager'),dO=ctx(dual,y.id,'owner')
+  const one=await plan(y,await config(y,p,'alpha','none'))
+  const c=ok(await post('/api/configs',y.manager,{pointId:q.id,serviceCode:'beta',frequency:'weekly',photoRule:'none',problemOptions:[],assigneeId:dual.identity.id,enabled:true})).config
+  const two=await plan(y,c)
+  const mine=await progress(dM),all=await progress(dO)
+  assert.equal(mine.actorId,all.actorId);assert.equal(mine.role,'manager');assert.equal(all.role,'owner')
+  assert.deepEqual(mine.items.map(t=>t.id),[two.id]);assert.equal(mine.items[0].canOpen,true)
+  assert.deepEqual(new Set(all.items.map(t=>t.id)),new Set([one.id,two.id]));assert.ok(all.items.every(t=>!t.canOpen))
+  db.prepare("UPDATE memberships SET active=0 WHERE yard_id=? AND identity_id=? AND role='manager'").run(y.id,dual.identity.id)
+  deny(await get(route,dM),403);assert.ok((await progress(dO)).items.every(t=>!t.canOpen))
+  deny(await get(route,ctx(dual,b.id,'owner')),403)
+ })
+ await run('IP06','必要原件丢失、同长度损坏或关联缺失均待核，复原后仍是同一历史任务',async()=>{
+  const y=await created('QA 证据完整性',owner)
+  const [p]=await build(y,[['合成点','P1',['check']]])
+  const t=await plan(y,await config(y,p,'check','always'))
+  const d=await draft(y,p),pic=ok(await upload(y,p,d)).receipt
+  const obs=ok(await observe(y,p,d,{result:'normal',serviceCode:'check',attachmentIds:[pic.id]})).observation
+  ok(await post('/api/tasks/'+t.id+'/review',y.manager,{expectedVersion:(await currentTask(y,t.id)).version,decision:'review'}))
+  const previous=await currentTask(y,t.id)
+  const key=db.prepare('SELECT storage_key FROM attachments WHERE yard_id=? AND id=?').get(y.id,pic.id).storage_key
+  const original=db.prepare('SELECT data FROM attachment_originals WHERE storage_key=?').get(key).data
+  assert.equal((await progress(y.owner)).counts.reviewedNormal,1)
+  const link=db.prepare('SELECT * FROM attachment_links WHERE yard_id=? AND object_id=?').get(y.id,obs.id)
+  for(const mode of ['absent','damaged','unlinked']){
+   if(mode==='unlinked')db.prepare('DELETE FROM attachment_links WHERE yard_id=? AND object_id=?').run(y.id,obs.id)
+   else db.prepare('DELETE FROM attachment_originals WHERE storage_key=?').run(key)
+   if(mode==='damaged')db.prepare('INSERT INTO attachment_originals VALUES(?,?)').run(key,Buffer.alloc(original.length))
+   try{
+    for(const actor of [y.owner,y.manager]){
+     const r=await progress(actor),item=r.items[0]
+     assert.equal(item.state,'reviewed');assert.equal(item.status,'evidence-check')
+     assert.equal(item.canOpen,false);assert.equal(r.counts.reviewedNormal,0)
+     assert.equal(r.counts.byStatus['evidence-check'],1)
+     assert.ok(!JSON.stringify(r).includes(pic.id));assert.ok(!JSON.stringify(r).includes(key))
+     assert.deepEqual(await progress(actor),r)
+    }
+   }finally{
+    if(mode==='unlinked')db.prepare('INSERT INTO attachment_links VALUES(?,?,?,?,?,?,?,?,?)').run(...Object.values(link))
+    else db.prepare('INSERT OR REPLACE INTO attachment_originals VALUES(?,?)').run(key,original)
+   }
+   assert.deepEqual(await currentTask(y,t.id),previous)
+   assert.equal((await progress(y.manager)).counts.reviewedNormal,1)
+  }
+ })
+ await run('IP05','北京时间最后一秒与次日零点，按当前排期日分开，过期资格不续查',async()=>{
+  const RealDate=Date,selected=day()
+  let at=RealDate.parse(selected+'T15:59:59Z')
+  globalThis.Date=class extends RealDate{constructor(...args){super(...(args.length?args:[at]))}static now(){return at}}
+  try{
+   const c=ctx(await login('demo-manager'),a.id,'manager')
+   assert.equal((await progress(c)).date,selected)
+   at+=1000
+   const next=await progress(c)
+   assert.equal(next.date,day());assert.notEqual(next.date,selected);assert.equal(next.items.length,0)
+   const yesterday=await progress(c,selected)
+   assert.ok(yesterday.items.find(t=>t.id===ta.id).overdue)
+   const expiry=db.prepare("UPDATE memberships SET expires_at=? WHERE yard_id=? AND role='owner' AND identity_id=?")
+   expiry.run(now(),a.id,owner.identity.id)
+   try{assert.ok((await progress(c,selected)).items.every(t=>!t.canOpen))}finally{expiry.run(null,a.id,owner.identity.id)}
+  }finally{globalThis.Date=RealDate}
  })
  await run('S4-B19','正式默认非演示、未配置真实微信不可登录或创建草稿/读取私图',async()=>{
   const service=createApp({demo:false,dbPath:':memory:'})

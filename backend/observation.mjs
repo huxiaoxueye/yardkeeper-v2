@@ -1,3 +1,4 @@
+import {progress} from './inspection-progress.mjs'
 import {issueStatus,resolutionRow,sourceLocked} from './issue-resolution.mjs'
 import {createHash,randomUUID} from 'node:crypto'
 import {attachmentSql,AttachmentError,createAttachmentStore,decodeAttachmentBase64,defaultMediaValidators} from './attachments.mjs'
@@ -512,4 +513,31 @@ export async function dispatchObservation(db,demo,req,res,{context,json,send,fai
   if(e instanceof AttachmentError)fail(e.status,e.code,e.message)
   throw e
  }
+}
+
+export function inspectionProgress(db,c,params,fail){
+ // Use the original configuration, even if the yard has since changed its rules.
+ const store=attachmentStore(db),scope=scopeOf(c)
+ const rule=db.prepare('SELECT photo_rule FROM service_configs WHERE yard_id=? AND point_id=? AND id=?')
+ const photos=db.prepare("SELECT attachment_id,point_id,stage FROM attachment_links WHERE yard_id=? AND object_type='observation' AND object_id=?")
+ function evidenceValid(task,obs){
+  const cfg=rule.get(scope.yardId,task.point_id,task.config_id)
+  const source=obs.config_id?rule.get(scope.yardId,obs.point_id,obs.config_id):cfg
+  if(!cfg||!source)return false
+  const links=photos.all(scope.yardId,obs.id)
+  if(!links.length)return cfg.photo_rule!=='always'&&source.photo_rule!=='always'&&!issueResults.has(obs.result)
+  try{
+   return links.every(link=>{
+    if(link.point_id!==obs.point_id||link.stage!=='observation')return false
+    const photo=store.readMetadata(scope,link.attachment_id)
+    if(!['attached','reviewed'].includes(photo.state)||photo.draftId!==obs.draft_id||photo.pointId!==obs.point_id)return false
+    store.readOriginal(scope,photo.id) // Existing read permission, length and digest. Never return image bytes.
+    return true
+   })
+  }catch(e){
+   if(e instanceof AttachmentError)return false
+   throw e
+  }
+ }
+ return progress(db,c,params,{fail,today:day(now()),eligibleConfig,activeMember,taskAccess,evidenceValid})
 }

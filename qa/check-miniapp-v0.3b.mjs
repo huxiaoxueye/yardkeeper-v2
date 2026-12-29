@@ -149,6 +149,26 @@ try{
   assert.equal(count('inspection_observations'),0)
   await pick('demo-manager')
  })
+ await run('IP-UI01','本院首页选日，打开真实单项不签到、不创建草稿、不提交',async()=>{
+  const home=await loadHome()
+  await call(home,'inspectionProgress')
+  assert.equal(routes.at(-1),'/pages/inspection-progress/index?yardId='+yardId)
+  const p=newPage('pages/inspection-progress/index'),n=posts.length
+  await call(p,'onLoad',{yardId});await call(p,'onShow');assert.equal(p.data.error,'')
+  assert.equal(p.data.result.counts.total,3);assert.match(p.data.result.breakdown,/未开始 3/)
+  await call(p,'chooseDate',data({},day(1)));assert.equal(p.data.result.items.length,0)
+  await call(p,'today');assert.equal(p.data.result.date,day())
+  await call(p,'open',data({id:taskB.id}))
+  const nav=new URL(routes.at(-1),'http://localhost')
+  assert.equal(nav.pathname,'/pages/inspection/index')
+  const query=Object.fromEntries(nav.searchParams)
+  assert.deepEqual(query,{yardId,pointId:pB.id,source:'manual',taskId:taskB.id})
+  await call(p,'onHide');assert.equal(p.data.result,null)
+  const point=newPage('pages/inspection/index')
+  await call(point,'onLoad',query);await call(point,'onShow')
+  assert.equal(point.data.tasks[0].id,taskB.id);assert.equal(point.data.manualConfirmed,false)
+  assert.equal(posts.length,n);assert.equal(count('observation_drafts'),0)
+ })
  await run('S4B-UI03','扫码检查现场页正确点位和唯一任务、状态不预选；无读数/照片不写',async()=>{
   const p=await inspection(pA,'scan',codeA)
   assert.equal(p.data.form.result,'');assert.equal(p.data.point.id,pA.id);assert.equal(p.data.candidates.length,1);assert.equal(p.data.candidates[0].id,taskA.id)
@@ -200,6 +220,42 @@ try{
   assert.equal(ownerPage.data.privateOriginal.capturedAt,'未知')
   await call(ownerPage,'onHide');assert.equal(privateFiles.size,0);assert.equal(ownerPage.data.privateOriginal,null)
   await pick('demo-manager')
+ })
+ await run('IP-UI02','业主可见复核状态且无续查操作，撤权后禁用旧入口，跨院迟到响应不回填',async()=>{
+  await pick('demo-owner','owner')
+  const make=async()=>{const p=newPage('pages/inspection-progress/index');await call(p,'onLoad',{yardId});await call(p,'onShow');return p}
+  const ownerPage=await make(),prior=routes.length
+  assert.equal(ownerPage.data.result.counts.reviewedNormal,1)
+  assert.equal(ownerPage.data.result.items.find(t=>t.id===taskB.id).status,'review-pending')
+  assert.ok(ownerPage.data.result.items.every(t=>!t.canOpen));await call(ownerPage,'open',data({id:taskB.id}));assert.equal(routes.length,prior)
+  await pick('demo-manager');await call(ownerPage,'onShow');assert.equal(ownerPage.data.result,null)
+  const p=await make(),n=posts.length,at=routes.length
+  const membership=db.prepare("UPDATE memberships SET active=? WHERE yard_id=? AND identity_id='demo-manager' AND role='manager'")
+  membership.run(0,yardId)
+  try{await call(p,'open',data({id:taskB.id}));assert.equal(p.data.result,null);assert.ok(p.data.error);assert.equal(routes.length,at)}
+  finally{membership.run(1,yardId)}
+  releaseHold=null;holdPath='/api/inspection-progress'
+  const late=p.refresh()
+  try{
+   for(let i=0;i<120&&!releaseHold;i++)await new Promise(r=>setTimeout(r,5))
+   assert.ok(releaseHold);app.session.select('yard-b','manager')
+  }finally{releaseHold?.();releaseHold=null;await late;await idle()}
+  assert.equal(p.data.result,null);assert.equal(p.data.yardName,'');assert.equal(posts.length,n)
+  await pick('demo-manager')
+ })
+ await run('IP-UI03','照片退回后保留历史复核，清单提示证据待核且不开放操作',async()=>{
+  const p=newPage('pages/inspection-progress/index')
+  await call(p,'onLoad',{yardId});await call(p,'onShow')
+  assert.equal(p.data.result.counts.reviewedNormal,1)
+  const receipt=db.prepare("SELECT a.attachment_id FROM inspection_links l JOIN attachment_links a ON a.yard_id=l.yard_id AND a.object_type='observation' AND a.object_id=l.observation_id WHERE l.yard_id=? AND l.occurrence_id=? AND l.active=1").get(yardId,taskA.id)
+  await direct('/api/attachments/'+receipt.attachment_id+'/review',app.session.snapshot(),'manager',yardId,{decision:'rejected',reason:'合成原件退回'})
+  const n=posts.length,at=routes.length
+  await call(p,'refresh')
+  const item=p.data.result.items.find(t=>t.id===taskA.id)
+  assert.equal(item.state,'reviewed');assert.equal(item.status,'evidence-check')
+  assert.match(item.label,/历史已复核.*证据待核/);assert.match(item.detail,/不计入/)
+  assert.equal(item.canOpen,false);assert.equal(p.data.result.counts.reviewedNormal,0)
+  await call(p,'open',data({id:taskA.id}));assert.equal(routes.length,at);assert.equal(posts.length,n)
  })
  await run('S4B-UI06','零候选临时异常先写真实说明与照片，不自动关闭；已有问题需要明确补进展',async()=>{
   const p=await inspection(pC)

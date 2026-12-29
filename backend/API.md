@@ -1,4 +1,4 @@
-# 院管家 V2 v0.6.3 API（本地演示；非微信联调）
+# 院管家 V2 v0.6.4 API（本地演示；非微信联调）
 
 - Node.js 24+，SQLite 单实例；演示数据库与非演示数据库严格分离。
 - 所有响应为 JSON，成功返回对应对象，失败 `{error:{code,message}}`；`Cache-Control: no-store`。
@@ -292,3 +292,16 @@ POST 同一路径，JSON。所有命令必须携带 action、clientRequestId、b
 - 发起人 submit、另一人 review 均须显式传 acknowledged 为 true。对方 return 传 reason，发起人 revise 后须重新提交阅核。withdraw 撤回未完成意向，close 关闭双方已阅意向。均不执行变更或授权。
 
 schema 11 新增意向主表、不可变修订和操作回执表。先停服并备份，在独立目录恢复后再升级。旧程序不能打开升级库。回退只能使用另存的升级前备份，备份之后的意向变更不会在旧库出现。
+
+## v0.6.4 本院巡查进度
+
+GET /api/inspection-progress 复用登录身份、院落及角色头。只接受可选单个 date 参数（YYYY-MM-DD），默认上海今天。无效日期、多值或额外参数返回 400，写方法返回 405。读取使用同一 SQLite 快照，无写入。
+
+- items 按 current_slot 的日期筛选，以任务发生项 id 为准。业主及指定管家查看本院任务，其他管家仅列本人负责或替补的发生项。state 是原状态，status 是清单展示状态。overdue 表示未完成项已过排期日。qualificationCheck 提醒复核执行资格。
+- observation 只取本院同点位当前有效关联的 active 观察。纠正记录和退回解除的关联不能计入复核。无可靠关联的待复核或已复核项按待核显示。counts.byStatus 为各状态数量，reviewedNormal 仅计有实际观察时间、正常且已复核的发生项。异常已复核仍保留异常结果。
+- unlinked 按观察业务日单列未关联的临时、候选待核及已解除关联记录。非指定管家只见本人未关联记录。既有候选编号只能提示待核，不自动关联。未知实际时间保留 null。
+- canOpen 仅提示可打开既有点位单项。重新读取后核对编号、点位、版本和资格。打开不签到、不创建草稿、不确认任务，既有点位操作继续独立校验权限。
+
+接口不提供跨点到访会话、自动完成或批量复核。
+
+已复核任务保留原始 state=reviewed。进度按当时配置和当前有效关联检查照片。必需照片缺失，或关联原件被退回、不可读、长度或摘要不符时，status=evidence-check，canOpen=false，不计入 reviewedNormal。只返回核对状态，不返回照片编号或原件。无需附图且未附图的正常记录仍按原规则统计。

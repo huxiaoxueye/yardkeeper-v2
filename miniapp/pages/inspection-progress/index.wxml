@@ -1,0 +1,34 @@
+<view class="screen">
+ <view class="eyebrow">{{yardName}} · 北京时间</view>
+ <view class="headline">本院巡查进度</view>
+ <view class="sub">按任务当前排期日列出。没有到访会话可恢复，续查只打开现有单项，仍需核对点位和实际候选。</view>
+ <view class="row">
+  <picker mode="date" value="{{result.date}}" bindchange="chooseDate"><view class="card">{{result.date || '选择日期'}} ▾</view></picker>
+  <button class="simple" bindtap="today">今天</button>
+  <button class="simple" bindtap="refresh">刷新</button>
+ </view>
+ <view wx:if="{{loading}}" class="info">正在核对本院任务…</view>
+ <view wx:if="{{error}}" class="error">{{error}}</view>
+ <block wx:if="{{result}}">
+  <view class="card">
+   <view class="title">可见任务 {{result.counts.total}} 项 · 正常且已复核 {{result.counts.reviewedNormal}} 项</view>
+   <view>{{result.breakdown}}</view>
+   <view class="sub">复核仅确认记录。证据待核、异常、未检和实际时间未知均不计入正常已复核。</view>
+  </view>
+  <view wx:if="{{!result.items.length}}" class="muted">当天无可见任务，不能据此判断现场正常。</view>
+  <view wx:for="{{result.items}}" wx:key="id" class="card">
+   <view class="title">{{item.time}} · {{item.pointName}} · {{item.serviceCode}}</view>
+   <view>{{item.label}} · {{item.roleText}}</view>
+   <view wx:if="{{item.overdue}}" class="warning">已过排期日</view>
+   <view wx:if="{{item.qualificationCheck}}" class="warning">委托、配置或人员资格待核，暂不执行</view>
+   <view class="sub">{{item.detail}}</view>
+   <button wx:if="{{item.canOpen}}" class="secondary" data-id="{{item.id}}" bindtap="open">打开单项核对</button>
+  </view>
+  <view class="title">未关联观察 · 按业务日</view>
+  <view class="sub">临时、待选或已解除关联的记录不计入任务进度。业务日不代表实际到访。</view>
+  <view wx:if="{{!result.unlinked.length}}" class="muted">暂无可见记录</view>
+  <view wx:for="{{result.unlinked}}" wx:key="id" class="card">
+   <view>{{item.pointName}} · {{item.label}}</view><view class="sub">{{item.detail}}</view>
+  </view>
+ </block>
+</view>

@@ -24,7 +24,8 @@
     "pages/workorder-quote/index",
     "pages/reports/index",
     "pages/mandate-lifecycle/index",
-    "pages/mandate-intents/index"
+    "pages/mandate-intents/index",
+    "pages/inspection-progress/index"
   ],
   "window": {
     "navigationBarTitleText": "院管家",

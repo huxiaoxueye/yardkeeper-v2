@@ -17,6 +17,7 @@
   <view wx:if="{{loading}}" class="info">正在获取本院最新记录…</view>
   <view wx:if="{{error}}" class="error">{{error}}<button class="simple" bindtap="refresh">刷新</button></view>
   <block wx:if="{{role && !loading && !error}}">
+    <button class="secondary" bindtap="inspectionProgress">本院巡查进度 · 按日查任务</button>
     <view wx:if="{{mandate}}" class="card">
       <view class="title">委托 · {{mandate.title}}</view>
       <view>{{mandate.period}}</view>

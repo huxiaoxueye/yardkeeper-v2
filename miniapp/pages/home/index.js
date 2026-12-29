@@ -69,6 +69,10 @@ Page({
       else this.setData({error:'这不是本系统可识别的点位码'})
     },fail:()=>this.setData({error:'未能扫码，可从点位清单查看标签。'})})
   },
+  inspectionProgress(){
+    const s=getApp().session.snapshot()
+    if(s.context&&s.context.role===this.data.role&&!this.data.loading&&!this.data.error)api.navigate("/pages/inspection-progress/index?yardId="+encodeURIComponent(s.context.yardId))
+  },
   ledger(){
     const s=getApp().session.snapshot(),m=this.data.mandate
     if(m&&s.context&&s.context.yardId===m.yardId&&s.context.role===this.data.role)

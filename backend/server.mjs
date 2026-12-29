@@ -5,7 +5,7 @@ import {dispatchReports} from './report.mjs'
 import {dispatchWorkOrder,workorderHomeDecisions} from './workorder-http.mjs'
 import {AttachmentError,createAttachmentStore,decodeAttachmentBase64,defaultMediaValidators} from './attachments.mjs'
 import {createPillowJpegValidator} from './pillow-jpeg.mjs'
-import {dispatchObservation,observationHome,lastObservedStatus,fieldToday} from './observation.mjs'
+import {inspectionProgress,dispatchObservation,observationHome,lastObservedStatus,fieldToday} from './observation.mjs'
 import {dispatchPlanning} from './planning.mjs'
 import {dispatchOnboarding,readPublicIntro,serviceAuthorization,serviceScope} from './onboarding.mjs'
 import { createServer } from 'node:http'
@@ -15,7 +15,7 @@ import { pathToFileURL } from 'node:url'
 import { openDb, tx, managerCandidates } from './db.mjs'
 import { createRequest, listRequests, detail, parseCommand, command, today } from './lifecycle.mjs'
 
-const VERSION='0.6.3'
+const VERSION='0.6.4'
 const roles = new Set(['owner','manager'])
 const workDependencies=()=>({serviceAuthorization,serviceScope,createAttachmentStore,decodeAttachmentBase64,validators:process.env.YK_ENABLE_JPEG==='1'?{...defaultMediaValidators,'image/jpeg':createPillowJpegValidator()}:defaultMediaValidators})
 const now=()=>new Date().toISOString()
@@ -132,6 +132,18 @@ function home(db,c) {
 async function dispatch(db,demo,req,res) {
   const method=req.method
   const path=new URL(req.url,'http://localhost').pathname
+  if(path==='/api/inspection-progress'){
+    if(method!=='GET'){req.resume();fail(405,'READ_ONLY','巡查进度仅供查阅。')}
+    const params=new URL(req.url,'http://localhost').searchParams
+    db.exec('BEGIN')
+    let result
+    try{
+      result=inspectionProgress(db,context(db,req),params,fail)
+      context(db,req)
+      db.exec('COMMIT')
+    }catch(e){db.exec('ROLLBACK');throw e}
+    return send(res,200,result)
+  }
   if(path==='/api/mandate-intents'){
     if(!['GET','POST'].includes(method)){req.resume();fail(405,'METHOD','仅可查阅或提交意向。')}
     if(new URL(req.url,'http://localhost').search)fail(400,'INVALID_INPUT','意向仅限当前选院。')
